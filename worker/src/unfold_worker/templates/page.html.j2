@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="{{ story.lang }}" data-motion="{{ motion }}" data-mode="{{ theme.mode }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Unfold">
+<title>{{ story.title }}</title>
+<style>
+{{ fonts }}
+{{ vars }}
+{{ css }}
+</style>
+<script id="unfold-theme" type="application/json">{{ theme_json }}</script>
+</head>
+<body>
+{%- macro brand() -%}
+<a class="brand" href="#top">{% if logo %}{{ logo }}{% else %}{{ theme.brand_name or "" }}{% endif %}</a>
+{%- endmacro -%}
+
+{%- macro caption(c) -%}
+{% if c and (c.kicker or c.title or c.text) %}<div class="cap">{% if c.kicker %}<div class="t">{{ c.kicker | md }}</div>{% endif %}{% if c.title %}<div class="h">{{ c.title | md }}</div>{% endif %}{% if c.text %}<div class="d">{{ c.text | md }}</div>{% endif %}</div>{% endif %}
+{%- endmacro -%}
+
+{%- macro scene(id, s) -%}
+<div class="scene-host" id="{{ id }}" data-scene><script type="application/json">{{ s | scene_json }}</script></div>
+{%- endmacro -%}
+
+{%- macro src(t) -%}{% if t %}<div class="src">{{ t | md }}</div>{% endif %}{%- endmacro -%}
+
+{% if nav %}
+<div class="progress"></div>
+<header class="nav"><div class="wrap">{{ brand() }}<ol>
+{% for sec in story.sections %}<li><a class="l" href="#{{ sec.id }}"><span>{{ "%02d" % loop.index }}</span>{{ sec.nav }}</a></li>{% endfor %}
+</ol></div></header>
+{% endif %}
+
+<section class="hero{% if not story.hero.scene %} solo{% endif %}" id="top">
+  {% if "orbit" in theme.motifs %}<svg class="deco" viewBox="0 0 640 640" aria-hidden="true"><circle cx="320" cy="320" r="310" fill="none" stroke="var(--accent-100)"/><circle cx="320" cy="10" r="6" fill="var(--accent)"/><circle cx="320" cy="320" r="220" fill="none" stroke="var(--line-2)" stroke-dasharray="2 8"/></svg>{% endif %}
+  <div class="wrap">
+    <div>
+      {% if story.hero.eyebrow %}<div class="eyebrow reveal">{% if "arrow" in theme.motifs %}{{ icon("arrow-up-right") }}{% endif %}{{ story.hero.eyebrow | md }}</div>{% endif %}
+      <h1 class="reveal">{{ story.hero.title | md }}</h1>
+      {% if story.hero.lead %}<p class="lead reveal">{{ story.hero.lead | md }}</p>{% endif %}
+      {% if story.hero.kpis %}<div class="kpis reveal" style="--n:{{ story.hero.kpis | length }}">{% for k in story.hero.kpis %}<div class="kpi"><div class="v" {% if k.value | replace(",", ".") | float(-1) != -1 %}data-count="{{ k.value }}"{% endif %}>{{ k.value }}</div><div class="l">{{ k.label | md }}</div></div>{% endfor %}</div>{% endif %}
+    </div>
+    {% if story.hero.scene %}<div class="hero-art reveal">{{ scene("sc-hero", story.hero.scene) }}</div>{% endif %}
+  </div>
+  <div class="scroll-cue"><i></i>Scroll</div>
+</section>
+
+{% for sec in story.sections %}
+{% set ns = namespace(last="") %}
+{% set si = loop.index %}
+<section class="sec{% if sec.tint %} tint{% endif %}" id="{{ sec.id }}">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="reveal">
+        <div class="eyebrow">{% if "arrow" in theme.motifs %}{{ icon("arrow-up-right") }}{% endif %}{{ "%02d" % si }}{% if sec.eyebrow %} · {{ sec.eyebrow | md }}{% endif %}</div>
+        <h2>{{ sec.title | md }}</h2>
+      </div>
+      {% if sec.lead %}<p class="reveal">{{ sec.lead | md }}</p>{% endif %}
+    </div>
+    {% for b in sec.blocks %}
+    {% set bid = "sc-" ~ sec.id ~ "-" ~ loop.index %}
+    {% if b.type == "statement" %}
+      <div class="blk"><p class="statement reveal">{{ b.text | md }}</p></div>
+    {% elif b.type == "subhead" %}
+      <div class="blk sub-head"><h3 class="reveal">{{ b.title | md }}</h3>{% if b.text %}<p class="reveal">{{ b.text | md }}</p>{% endif %}</div>
+    {% elif b.type == "scene" %}
+      {% set ns.last = bid %}
+      <div class="blk"><div class="stage reveal">{{ caption(b.caption) }}{{ scene(bid, b.scene) }}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "scene_pair" %}
+      <div class="blk"><div class="duo">{% for it in b.items %}<div class="stage reveal">{{ caption(it.caption) }}{{ scene(bid ~ "-" ~ loop.index, it.scene) }}</div>{% endfor %}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "points" %}
+      <div class="blk"><div class="points" style="--n:{{ b.items | length }}">{% for p in b.items %}<div class="point {{ p.tone }} reveal"><div class="k"><i></i>{{ p.title | md }}</div><p>{{ p.text | md }}</p></div>{% endfor %}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "stages" %}
+      <div class="blk"><div class="stages" style="--n:{{ b.items | length }}">{% for it in b.items %}<div class="sc{% if it.highlight %} hl{% endif %} reveal">{% if it.badge %}<span class="badge">{{ it.badge }}</span>{% endif %}{% if it.label %}<div class="n">{{ it.label }}</div>{% endif %}<h4>{{ it.title | md }}</h4><dl>{% for r in it.rows %}<div><dt>{{ r.k }}</dt><dd{% if it.meter and (it.meter_row == r.k or (not it.meter_row and loop.last)) %} class="meter"{% endif %}>{% if it.meter and (it.meter_row == r.k or (not it.meter_row and loop.last)) %}<i style="--w:{{ it.meter.value }}%;--c:var(--{{ it.meter.tone }})"></i>{% endif %}{{ r.v | md }}</dd></div>{% endfor %}</dl><span class="q"></span></div>{% endfor %}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "table" %}
+      <div class="blk"><div class="shift reveal"><div class="row hd"><div style="padding-left:8px">{{ b.headers[0] }}</div><div>{{ b.headers[1] }}</div><div></div><div>{{ b.headers[2] }}</div></div>{% for r in b.rows %}<div class="row"><div class="ph">{{ r.label | md }}</div><div class="old">{{ r.before | md }}</div><div class="ar">{{ icon("arrow-up-right") }}</div><div class="new">{{ r.after | md }}</div></div>{% endfor %}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "cards" %}
+      <div class="blk"><div class="cards" style="--n:{{ [b.items | length, 5] | min }}"{% if b.sync and ns.last %} data-sync="{{ ns.last }}"{% endif %}>{% for c in b.items %}<div class="cd{% if c.highlight %} hl{% endif %} reveal">{% if c.badge %}<span class="tag">{{ c.badge }}</span>{% endif %}{% if c.icon %}<div class="ic">{{ icon(c.icon) }}</div>{% endif %}{% if c.kicker %}<div class="kk">{{ c.kicker | md }}</div>{% endif %}<h4>{{ c.title | md }}</h4>{% if c.subtitle %}<div class="sub">{{ c.subtitle | md }}</div>{% endif %}{% if c.text %}<p>{{ c.text | md }}</p>{% endif %}{% if c.foot %}<div class="foot">{% if c.foot_label %}<span>{{ c.foot_label }}</span>{% endif %}{{ c.foot | md }}</div>{% endif %}<span class="q"></span></div>{% endfor %}</div></div>
+    {% elif b.type == "steps" %}
+      <div class="blk"><div class="steps" style="--n:{{ b.items | length }}"{% if b.sync and ns.last %} data-sync="{{ ns.last }}"{% endif %}>{% for s in b.items %}<div class="st reveal"><span class="n">{{ loop.index }}</span><h4>{{ s.title | md }}</h4>{% if s.text %}<p>{{ s.text | md }}</p>{% endif %}</div>{% endfor %}</div></div>
+    {% elif b.type == "timeline" %}
+      {% set done = b.items | rejectattr("later") | list | length %}
+      <div class="blk"><div class="timeline reveal" style="--n:{{ b.items | length }};--fill:{{ ((done - 0.5) / (b.items | length)) | round(3) if done else 0 }}"><div class="rail"><i></i></div>{% for t in b.items %}<div class="tl{% if t.later %} later{% endif %}" style="--i:{{ loop.index0 }}"><div class="m">{{ t.label | md }}</div>{% if t.kicker %}<div class="k">{{ t.kicker }}</div>{% endif %}{% if t.text %}<p>{{ t.text | md }}</p>{% endif %}</div>{% endfor %}</div></div>
+    {% elif b.type == "people" %}
+      <div class="blk"><div class="team"><h3 class="reveal">{{ b.title | md }}{% if b.subtitle %}<small>{{ b.subtitle | md }}</small>{% endif %}</h3><div class="people">{% for p in b.items %}<div class="pp reveal"><div class="av">{{ p.name | initials }}</div><div class="n">{{ p.name }}</div>{% if p.role %}<div class="r">{{ p.role }}</div>{% endif %}</div>{% endfor %}</div></div></div>
+    {% elif b.type == "panels" %}
+      <div class="blk"><div class="panels" style="--n:{{ b.items | length }}">{% for p in b.items %}<div class="panel reveal">{% if p.kicker %}<div class="rk">{{ p.kicker }}</div>{% endif %}<h4>{{ p.title | md }}</h4>{% if p.subtitle %}<div class="rn">{{ p.subtitle | md }}</div>{% endif %}<ul>{% for e in p.entries %}<li><div><b>{{ e.name | md }}</b>{% if e.text %}<span>{{ e.text | md }}</span>{% endif %}</div></li>{% endfor %}</ul></div>{% endfor %}</div></div>
+    {% elif b.type == "note" %}
+      <div class="blk"><div class="note reveal">{{ icon(b.icon) }}<div>{{ b.text | md }}</div></div></div>
+    {% elif b.type == "figures" %}
+      <div class="blk"><div class="figures reveal" style="--n:{{ b.items | length }}">{% for f in b.items %}<div class="fig"><div class="v">{{ f.value }}</div><div class="l">{{ f.label | md }}</div>{% if f.detail %}<div class="d">{{ f.detail | md }}</div>{% endif %}</div>{% endfor %}</div></div>
+    {% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="closing" id="fine">
+  {% if "orbit" in theme.motifs %}<svg class="orb" viewBox="0 0 720 720" aria-hidden="true"><circle cx="360" cy="360" r="350" fill="none" stroke="var(--accent)" stroke-opacity=".4"/><circle cx="360" cy="10" r="7" fill="var(--accent)"/><circle cx="360" cy="360" r="250" fill="none" stroke="rgba(255,255,255,.12)" stroke-dasharray="2 8"/></svg>{% endif %}
+  {% if "quarter" in theme.motifs %}<span class="q1"></span>{% endif %}
+  <div class="wrap">
+    <h2 class="reveal">{{ story.closing.title | md }}</h2>
+    {% if story.closing.subtitle %}<div class="sub reveal">{{ story.closing.subtitle | md }}</div>{% endif %}
+    {% if story.closing.sources %}<div class="biblio reveal">{% for s in story.closing.sources %}<div><b>{{ s.author }}</b>{{ s.title | md }}</div>{% endfor %}</div>{% endif %}
+    <div class="endbar">{{ brand() }}<span>{{ story.title }}</span></div>
+  </div>
+</section>
+
+<script>{{ js_page }}</script>
+<script>{{ js_scenes }}</script>
+</body>
+</html>

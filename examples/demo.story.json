@@ -1,0 +1,148 @@
+{
+  "lang": "it",
+  "title": "Northwind · Il nuovo modo di consegnare software",
+  "hero": {
+    "eyebrow": "Northwind Labs · Report trimestrale",
+    "title": "Dal prototipo alla *fabbrica* del software",
+    "lead": "In novanta giorni abbiamo trasformato un esperimento in un metodo: ogni idea attraversa la stessa linea, con gli stessi controlli, e arriva in produzione documentata.",
+    "kpis": [
+      {"value": "8", "label": "persone nel team"},
+      {"value": "90", "label": "giorni di lavoro"},
+      {"value": "14", "label": "componenti riutilizzabili"},
+      {"value": "-40%", "label": "tempo di rilascio"}
+    ],
+    "scene": {
+      "template": "pipeline",
+      "start": "idea",
+      "end": "cloud",
+      "end_label": "Produzione",
+      "turn": true,
+      "area": true,
+      "hq": {"label": "Control room"},
+      "stations": [
+        {"label": "Idea", "kind": "work", "actors": ["person:point", "robot"], "say": "?"},
+        {"label": "Sviluppo", "kind": "work", "actors": ["robot", "person:clipboard"]},
+        {"label": "Test", "kind": "gate", "actors": ["person:laptop"]},
+        {"label": "Rilascio", "kind": "work", "actors": ["person:laptop"]}
+      ]
+    }
+  },
+  "sections": [
+    {
+      "id": "percorso", "nav": "Percorso", "eyebrow": "Il percorso",
+      "title": "Novanta giorni per *validare un metodo*",
+      "lead": "Abbiamo definito le regole, le abbiamo provate su progetti veri e le abbiamo rese ripetibili.",
+      "blocks": [
+        {"type": "timeline", "items": [
+          {"label": "Luglio", "kicker": "Avvio", "text": "Formazione del team e definizione del metodo comune."},
+          {"label": "Agosto", "kicker": "Prove", "text": "Primi componenti riutilizzabili su due progetti pilota."},
+          {"label": "Settembre", "kicker": "Consolidamento", "text": "Librerie condivise e automazione completa."},
+          {"label": "Ottobre →", "kicker": "Prossima fase", "text": "Estensione a tutti i team di prodotto.", "later": true}
+        ]},
+        {"type": "people", "title": "Il team", "subtitle": "Otto persone, un metodo condiviso", "items": [
+          {"name": "Marta Rossi", "role": "Product lead"}, {"name": "Luca Bianchi", "role": "Engineering"},
+          {"name": "Sara Conti", "role": "Design"}, {"name": "Omar Haddad", "role": "Platform"},
+          {"name": "Giulia Neri", "role": "QA"}, {"name": "Paolo Gallo", "role": "Data"}
+        ]}
+      ]
+    },
+    {
+      "id": "problema", "nav": "Il problema", "eyebrow": "Da dove partivamo",
+      "title": "Veloce non vuol dire *sotto controllo*",
+      "blocks": [
+        {"type": "statement", "text": "Generare codice è diventato facile. Il difficile è sapere se funziona davvero, *ogni volta*."},
+        {"type": "subhead", "title": "Senza verifica, la linea produce scarti", "text": "Il codice esce in fretta e sembra funzionare, ma nessuno lo controlla a fine linea."},
+        {"type": "scene", "caption": {"kicker": "Prima", "title": "Richieste casuali, verifica a occhio", "text": "I pezzi arrivano veloci e finiscono in un mucchio da sistemare dopo."},
+         "scene": {"template": "pipeline", "start": "box", "end": "pile", "end_label": "Sembra funzionare", "chaos_until": 2,
+                   "stations": [{"kind": "work", "actors": ["person:laptop", "robot"], "say": "riprova"}, {"kind": "work", "actors": ["robot"]}]}},
+        {"type": "points", "items": [
+          {"title": "Illusione di velocità", "text": "Il lavoro sembra arrivare prima, ma i difetti emergono in produzione.", "tone": "warn"},
+          {"title": "Nessuna regola comune", "text": "Ogni team lavora a modo suo: niente vincoli, niente revisione.", "tone": "warn"},
+          {"title": "Il metodo fa la differenza", "text": "È il rigore della verifica, non lo strumento, a rendere il software affidabile.", "tone": "accent"}
+        ], "source": "Fonte: analisi interna Northwind, 2026"}
+      ]
+    },
+    {
+      "id": "metodo", "nav": "Metodo", "eyebrow": "Il metodo", "tint": true,
+      "title": "Tre livelli di *maturità*",
+      "lead": "Cosa distingue i tre stadi è il rigore con cui si verifica il risultato.",
+      "blocks": [
+        {"type": "scene", "scene": {"template": "pipeline", "start": "box", "chaos_until": 1,
+          "zones": [{"from": 0, "to": 0, "label": "01 · Libero", "style": "dashed"}, {"from": 1, "to": 1, "label": "02 · Guidato", "style": "soft"}, {"from": 2, "to": 3, "label": "03 · Industriale", "style": "solid"}],
+          "stations": [{"kind": "work", "actors": ["robot"], "say": "?"}, {"label": "A campione", "kind": "inspect", "actors": ["person:laptop"]}, {"label": "Test", "kind": "gate", "actors": ["robot"]}, {"kind": "work", "actors": ["person:clipboard"], "check": true}]}},
+        {"type": "stages", "items": [
+          {"label": "Livello 1", "title": "Libero", "rows": [{"k": "Richieste", "v": "Casuali"}, {"k": "Verifica", "v": "A occhio"}, {"k": "Rischio", "v": "Alto"}], "meter": {"value": 100, "tone": "bad"}},
+          {"label": "Livello 2", "title": "Guidato", "badge": "Oggi", "rows": [{"k": "Richieste", "v": "Dettagliate"}, {"k": "Verifica", "v": "A campione"}, {"k": "Rischio", "v": "Medio"}], "meter": {"value": 60, "tone": "warn"}},
+          {"label": "Livello 3", "title": "Industriale", "badge": "Obiettivo", "highlight": true, "rows": [{"k": "Richieste", "v": "Specifiche formali"}, {"k": "Verifica", "v": "Test automatici"}, {"k": "Rischio", "v": "Basso"}], "meter": {"value": 20, "tone": "ok"}}
+        ]},
+        {"type": "subhead", "title": "Da un agente alla volta a un team di agenti", "text": "Lo sviluppatore passa dal guidare ogni passo al coordinare più lavori in parallelo."},
+        {"type": "scene_pair", "items": [
+          {"caption": {"kicker": "Oggi", "title": "Un lavoro per volta"}, "scene": {"template": "dialog", "forward": "richiesta →", "back": "← risultato"}},
+          {"caption": {"kicker": "Obiettivo", "title": "Più lavori in parallelo"}, "scene": {"template": "hub", "center_label": "Coordinatore", "back_tag": "OK", "spokes": [{"label": "Agente 1"}, {"label": "Agente 2"}, {"label": "Agente 3"}, {"label": "Agente 4"}]}}
+        ]}
+      ]
+    },
+    {
+      "id": "processo", "nav": "Processo", "eyebrow": "Come funziona",
+      "title": "Un processo a *gate*, documentato",
+      "blocks": [
+        {"type": "scene_pair", "items": [
+          {"caption": {"kicker": "Prima · la linea", "title": "Settimane", "text": "Ogni fase aspetta la precedente."}, "scene": {"template": "stairs", "steps": ["Analisi", "Design", "Sviluppo", "Test", "Rilascio"]}},
+          {"caption": {"kicker": "Ora · il ciclo", "title": "Ore, non settimane", "text": "Le persone restano sopra il ciclo a guidarlo."}, "scene": {"template": "loop", "stations": ["Analisi", "Design", "Sviluppo", "Test", "Rilascio", "Monitoraggio"], "center_label": "Agente"}}
+        ]},
+        {"type": "table", "headers": ["Fase", "Prima", "Adesso"], "rows": [
+          {"label": "Analisi", "before": "Requisiti scritti a mano", "after": "L'agente scrive `brief.md` dalle fonti"},
+          {"label": "Design", "before": "Specifiche degli analisti", "after": "Persona e agente definiscono `spec.md`"},
+          {"label": "Rilascio", "before": "Revisione riga per riga", "after": "Revisione automatica, persone sulle criticità"}
+        ]},
+        {"type": "subhead", "title": "Quattro documenti, quattro gate"},
+        {"type": "scene", "caption": {"kicker": "Dall'idea alla produzione", "title": "Ogni stazione aggiunge il suo documento"},
+         "scene": {"template": "pipeline", "start": "idea", "end": "cloud", "end_label": "Produzione", "overhead": {"label": "CONTEXT.md · la memoria del progetto"},
+                   "stations": [
+                     {"label": "Analisi", "kind": "press", "artifact": "brief.md", "actors": ["person:point", "robot"]},
+                     {"label": "Design", "kind": "press", "artifact": "spec.md", "actors": ["person", "robot"]},
+                     {"label": "Sviluppo", "kind": "press", "artifact": "plan.md", "actors": ["person:laptop", "robot"]},
+                     {"label": "Rilascio", "kind": "press", "artifact": "review.md", "actors": ["robot", "person:clipboard"], "color": "ok", "check": true}]}},
+        {"type": "cards", "sync": true, "items": [
+          {"kicker": "Analisi", "title": "brief.md", "subtitle": "Perché", "foot_label": "Chi scrive", "foot": "Chi ha l'idea, con l'agente"},
+          {"kicker": "Design", "title": "spec.md", "subtitle": "Cosa", "foot_label": "Chi scrive", "foot": "Product e engineering"},
+          {"kicker": "Sviluppo", "title": "plan.md", "subtitle": "Come", "foot_label": "Chi scrive", "foot": "L'ingegnere con l'agente"},
+          {"kicker": "Rilascio", "title": "review.md", "subtitle": "È ciò che volevamo?", "foot_label": "Chi scrive", "foot": "L'agente; le persone sulle criticità"}
+        ]},
+        {"type": "note", "text": "`CONTEXT.md` non segue una singola modifica: resta aggiornato per tutto il progetto.", "icon": "layers"}
+      ]
+    },
+    {
+      "id": "risultati", "nav": "Risultati", "eyebrow": "Cosa abbiamo costruito", "tint": true,
+      "title": "Librerie condivise, *pronte a crescere*",
+      "blocks": [
+        {"type": "scene", "caption": {"kicker": "Il magazzino condiviso", "title": "Si costruisce una volta, si riusa ovunque"},
+         "scene": {"template": "exchange", "stores": [{"label": "Componenti", "kind": "boxes"}, {"label": "Playbook", "kind": "books"}], "clients": [{"label": "Team A"}, {"label": "Team B"}, {"label": "Team C"}],
+                   "flows": [{"from": "c0", "to": "s0", "label": "deposita"}, {"from": "s0", "to": "c1", "label": "riusa"}, {"from": "s1", "to": "c2", "label": "copia"}]}},
+        {"type": "figures", "items": [{"value": "14", "label": "componenti", "detail": "in 3 linguaggi"}, {"value": "9", "label": "playbook"}, {"value": "-40%", "label": "tempo di rilascio", "detail": "rispetto al trimestre precedente"}]},
+        {"type": "subhead", "title": "Automazione end-to-end"},
+        {"type": "scene", "scene": {"template": "pipeline", "start": "source", "source_label": "main", "end": "store", "end_label": "Libreria",
+          "stations": [{"label": "Scansione", "kind": "gate", "actors": ["robot"]}, {"label": "Duplicati", "kind": "filter", "reject_every": 4}, {"label": "Revisione", "kind": "gate", "actors": ["person:clipboard"]}]}},
+        {"type": "steps", "sync": true, "items": [{"title": "Scansione", "text": "Si trovano i pezzi riutilizzabili."}, {"title": "Deduplica", "text": "Si scartano i doppioni."}, {"title": "Revisione", "text": "Una persona approva."}]},
+        {"type": "panels", "items": [
+          {"kicker": "Libreria 1", "title": "Componenti", "subtitle": "northwind/components", "entries": [{"name": "upload-helper", "text": "Caricamento file con gestione errori."}, {"name": "event-logger", "text": "Log unificati su più cloud."}]},
+          {"kicker": "Libreria 2", "title": "Playbook", "subtitle": "northwind/playbooks", "entries": [{"name": "write-spec", "text": "Guida alla scrittura delle specifiche."}, {"name": "release-check", "text": "Controlli prima del rilascio."}]}
+        ]}
+      ]
+    },
+    {
+      "id": "prossimi", "nav": "Prossimi passi", "eyebrow": "Prossimi passi",
+      "title": "Cinque direttrici per *consolidare*",
+      "blocks": [
+        {"type": "cards", "items": [
+          {"icon": "expand", "title": "Estendere", "text": "Portare le librerie a tutti i team di prodotto."},
+          {"icon": "building", "title": "Istituzionalizzare", "text": "Rendere il gruppo un presidio stabile."},
+          {"icon": "graduation", "title": "Formare", "text": "Diffondere il metodo con percorsi pratici."},
+          {"icon": "shield", "title": "Sicurezza", "text": "Un controllo di sicurezza automatico prima di ogni rilascio.", "badge": "Nuovo", "highlight": true},
+          {"icon": "users", "title": "Partner", "text": "Estendere il metodo ai fornitori esterni.", "badge": "Nuovo", "highlight": true}
+        ]}
+      ]
+    }
+  ],
+  "closing": {"title": "Grazie*.*", "subtitle": "Northwind Labs · Luglio – Settembre 2026", "sources": [{"author": "Northwind Labs", "title": "Analisi interna dei rilasci, 2026"}, {"author": "Team Platform", "title": "Metriche di consegna Q3"}]}
+}

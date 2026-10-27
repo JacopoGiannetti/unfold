@@ -1,0 +1,13 @@
+.DS_Store
+
+# output di sviluppo (screenshot e HTML generati)
+out/
+
+# ambienti locali
+**/.env
+!**/.env.example
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/node_modules/
+**/.next/
