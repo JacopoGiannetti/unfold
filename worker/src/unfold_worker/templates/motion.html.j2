@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="{{ story.lang }}" data-motion="{{ motion }}" data-mode="{{ theme.mode }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Unfold Motion">
+<title>{{ story.title }}</title>
+<style id="unfold-fonts">
+{{ fonts }}
+</style>
+<style>
+{{ vars }}
+{{ css }}
+html,body{overflow-x:clip}
+.mo{min-height:100vh;display:flex;flex-direction:column;gap:28px;padding:40px 0 56px}
+.mo-head{display:flex;align-items:flex-start;justify-content:space-between;gap:32px}
+.mo-head h1{margin:0;font-family:var(--font-display);font-weight:500;font-size:clamp(28px,3.4vw,52px);line-height:1.06;letter-spacing:-.02em;color:var(--deep);max-width:20ch;overflow-wrap:break-word}
+.mo-head p{margin:12px 0 0;font-size:clamp(16px,1.2vw,19px);line-height:1.45;color:var(--muted);max-width:56ch}
+.mo-stage{background:var(--surface);border-radius:calc(var(--radius) * 2);overflow:hidden}
+.mo-stage .scene-host{padding:20px 24px}
+.mo .steps{margin-top:4px}
+.mo .st{cursor:pointer}
+.mo-cap{display:none}
+@media (max-width:720px){.mo{padding:24px 0 40px;gap:20px}.mo-head{flex-direction:column;gap:16px}}
+
+/* esportazione: un fotogramma 16:9 fisso, con la didascalia del passo in basso */
+html.export,html.export body{width:1920px;height:1080px;overflow:hidden}
+html.export .mo{min-height:0;height:1080px;padding:0;gap:0;display:block;position:relative}
+html.export .wrap{max-width:none;padding:0}
+html.export .mo-head,html.export .steps{display:none}
+html.export .mo-stage{position:absolute;left:0;top:0;width:1920px;height:850px;border-radius:0;background:var(--surface);display:flex;align-items:center;justify-content:center}
+html.export .mo-stage .scene-host{width:1840px;padding:0}
+html.export .scene-frame{opacity:1;transition:none}
+html.export .mo-cap{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:36px;align-items:center;position:absolute;left:0;top:850px;width:1920px;height:230px;padding:0 96px;box-sizing:border-box;background:var(--bg)}
+html.export .mo-cap .n{width:76px;height:76px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-family:var(--font-display)}
+html.export .mo-cap h2{margin:0;font-family:var(--font-display);font-weight:500;font-size:52px;line-height:1.1;letter-spacing:-.02em;color:var(--deep)}
+html.export .mo-cap p{margin:10px 0 0;font-size:28px;line-height:1.3;color:var(--muted)}
+html.export .mo-bar{position:absolute;left:0;top:850px;width:1920px;height:6px;display:flex;gap:6px;background:var(--bg)}
+html.export .mo-bar i{flex:var(--d,1);background:var(--line-2);position:relative;overflow:hidden}
+html.export .mo-bar i b{position:absolute;inset:0;background:var(--accent);transform-origin:0 50%;transform:scaleX(0)}
+html.export.no-steps .mo-stage{height:1080px}
+html.export.no-steps .mo-cap,html.export.no-steps .mo-bar{display:none}
+</style>
+<script id="unfold-theme" type="application/json">{{ theme_json }}</script>
+<script>(function () { var q = new URLSearchParams(location.search); if (q.has("export") || q.has("frame")) document.documentElement.classList.add("export"{% if not scene.steps %}, "no-steps"{% endif %}); })();</script>
+</head>
+<body>
+<main class="mo"><div class="wrap">
+  <header class="mo-head">
+    <div><h1>{{ story.hero.title | md }}</h1>{% if story.hero.lead %}<p>{{ story.hero.lead | md }}</p>{% endif %}</div>
+    {% if logo or theme.brand_name %}<a class="brand" href="#">{% if logo %}{{ logo }}{% else %}{{ theme.brand_name }}{% endif %}</a>{% endif %}
+  </header>
+</div>
+<div class="wrap">
+  <div class="mo-stage"><div class="scene-host" id="sc-main" data-scene data-maxh="820" role="img" aria-label="{{ scene.alt }}"><script type="application/json">{{ {"code": scene.code or "", "alt": scene.alt} | json_safe }}</script></div></div>
+</div>
+{% if scene.steps %}
+<div class="wrap"><div class="steps scene-steps" style="--n:{{ scene.steps | length }}" data-sync="sc-main">{% for s in scene.steps %}<div class="st"><span class="n">{{ loop.index }}</span><h4>{{ s.title | md }}</h4>{% if s.text %}<p>{{ s.text | md }}</p>{% endif %}</div>{% endfor %}</div></div>
+<div class="mo-bar" aria-hidden="true">{% for s in scene.steps %}<i><b></b></i>{% endfor %}</div>
+<div class="mo-cap" aria-hidden="true"><span class="n">1</span><div><h2></h2><p></p></div></div>
+<script type="application/json" id="mo-steps">{{ steps_json }}</script>
+{% endif %}
+</main>
+<script id="unfold-iso" type="application/json">{{ iso_kit }}</script>
+<script>{{ js_frames }}</script>
+<script>
+/* esportazione: chi registra dice a che passo siamo e a che punto del passo */
+(function () {
+  var node = document.getElementById("mo-steps"); if (!node) return;
+  var steps = JSON.parse(node.textContent), cap = document.querySelector(".mo-cap"), bars = document.querySelectorAll(".mo-bar i");
+  var last = -1;
+  window.__moFrame = function (i, u, durs) {
+    if (durs) bars.forEach(function (b, k) { b.style.setProperty("--d", durs[k] || 1); });
+    if (i !== last && steps[i]) {
+      last = i;
+      cap.querySelector(".n").textContent = i + 1;
+      cap.querySelector("h2").textContent = steps[i].title;
+      cap.querySelector("p").textContent = steps[i].text || "";
+    }
+    bars.forEach(function (b, k) { b.firstChild.style.transform = "scaleX(" + (k < i ? 1 : k === i ? u : 0) + ")"; });
+  };
+  /* ?frame: stesso fotogramma 16:9 ma animato dal vivo (anteprime nel sito): la didascalia segue i passi */
+  if (new URLSearchParams(location.search).has("frame")) addEventListener("message", function (e) {
+    var m = e.data || {}; if (m.u === "scene" && m.type === "step") window.__moFrame(m.i, 1);
+  });
+})();
+</script>
+</body>
+</html>

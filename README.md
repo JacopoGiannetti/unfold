@@ -1,20 +1,32 @@
 # Unfold
 
-Trasforma un documento (PDF, PPTX, DOCX, testo, immagini) in una dashboard HTML scorrevole,
-animata e nello stile del cliente. Il risultato è un unico file HTML autocontenuto.
+Due prodotti sullo stesso motore:
+
+- **Motion**: la descrizione di un processo (testo, slide, documento) diventa un'animazione isometrica su misura, da scaricare come video MP4 1920×1080 per PowerPoint o da condividere con un link.
+- **Reports**: un Excel o un CSV, più presentazione o note di contesto, diventano un report web animato. I numeri restano legati alle celle: con il file del mese dopo il report si aggiorna senza altre chiamate al modello.
+
+Lo stile si sceglie tra cinque preset o si carica una volta come brand kit (logo, template PowerPoint, font) e resta salvato.
 
 ## Struttura
 
 ```
-engine/    motore delle scene isometriche (scenes.js) + stile e runtime della pagina generata
-worker/    servizio Python: estrazione, Claude (stile, storyboard, revisione), impaginazione, screenshot
-web/       webapp Next.js: caricamento file, stile, opzioni, anteprima e download
-examples/  storyboard di esempio (usato anche come demo e come esempio nel prompt)
-tools/     script di sviluppo
+engine/    grafici e schemi animati (visuals.js), kit delle scene isometriche (iso.js), stile e runtime delle pagine generate
+worker/    servizio Python: estrazione, dati, Claude, impaginazione, controllo nel browser, video
+web/       webapp Next.js: sito, creazione, studio con chat, libreria
+examples/  storyboard di esempio (usato per le anteprime dello stile)
+DESIGN.md  regole di design del sito e dell'app: da leggere prima di toccare l'interfaccia
 ```
 
-Pipeline di un job: estrazione → tema (logo, template, riferimenti) → storyboard JSON (Claude) →
-impaginazione (template + motore) → screenshot di ogni sezione → revisione visiva (Claude, fino a 2 giri) → file unico.
+Percorsi di un lavoro (`worker/src/unfold_worker/pipeline.py`):
+
+- Stile: brand kit salvato o preset (nessuna chiamata) → solo se si caricano riferimenti o file di brand senza kit, una chiamata breve.
+- Motion: regia della scena (1 chiamata) → codice della scena (1 chiamata) → prova nel browser → revisione a schermo (1 chiamata) → pagina. Il video si registra a richiesta, fotogramma per fotogramma (`video.py`).
+- Reports: storyboard con riferimenti alle celle (1 chiamata) → valori letti dai fogli (`data.py`) → pagina, visibile subito → revisione visiva (1 chiamata).
+
+Moduli nuovi del worker: `presets.py` (stili pronti), `kits.py` (brand kit), `data.py` (fogli e riferimenti `=Foglio!A1`), `video.py` (MP4).
+
+Variabili utili: `UNFOLD_MODEL`, `UNFOLD_MODEL_FAST` (tema dai file di brand), `UNFOLD_REVIEW_ROUNDS` (revisione dei report, 1 se non impostata),
+`UNFOLD_MOTION_EFFORT` e `UNFOLD_MOTION_REFINE` (Motion), `UNFOLD_BROWSER_CHANNEL=chrome` per usare il Chrome installato al posto del Chromium di Playwright.
 
 ## Avvio in locale
 
@@ -45,6 +57,6 @@ utilizzabili anche in un prodotto commerciale. I font caricati dagli utenti rest
 
 ## Account e link pubblici
 
-Gli utenti si registrano con email e password (archivio locale SQLite in `worker/data/unfold.db`, da sostituire con un servizio gestito su GCP). Ogni dashboard generata ha un link unico `/d/<codice>` servito dal worker: chi lo apre vede solo la dashboard, con una pagina neutra per il PIN se impostato. Le pagine pubbliche non vengono indicizzate.
+Gli utenti si registrano con email e password (archivio locale SQLite in `worker/data/unfold.db`, da sostituire con un servizio gestito su GCP). Ogni lavoro generato ha un link unico `/d/<codice>` servito dal worker: chi lo apre vede solo la dashboard, con una pagina neutra per il PIN se impostato. Le pagine pubbliche non vengono indicizzate.
 
 In produzione impostare `UNFOLD_SECRET` (chiave per i cookie di sblocco), `UNFOLD_SECURE_COOKIES=1` (solo https) e `NEXT_PUBLIC_SHARE_BASE` (dominio dei link condivisi).

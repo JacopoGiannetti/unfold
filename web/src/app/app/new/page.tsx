@@ -1,7 +1,7 @@
 "use client";
 
 import Header from "@/components/Header";
-import Studio from "@/components/Studio";
+import Maker from "@/components/Maker";
 import { useUser } from "@/lib/useUser";
 
 export default function NewDashboardPage() {
@@ -9,7 +9,7 @@ export default function NewDashboardPage() {
   return (
     <>
       <Header variant="app" />
-      <main>{user ? <Studio /> : <div className="app-loading" />}</main>
+      <main>{user ? <Maker /> : <div className="app-loading" />}</main>
     </>
   );
 }

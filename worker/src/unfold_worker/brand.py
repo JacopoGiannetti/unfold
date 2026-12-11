@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import colorsys
 import io
+import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from PIL import Image
 
@@ -26,14 +28,44 @@ class Brand:
     def summary(self) -> str:
         parts = []
         if self.logo_colors:
-            parts.append("Colori dominanti del logo (dal più presente): " + ", ".join(self.logo_colors))
+            parts.append("Dominant logo colours (most used first): " + ", ".join(self.logo_colors))
         if self.template_colors:
-            parts.append("Colori dichiarati nel tema del template: " + ", ".join(f"{k}={v}" for k, v in self.template_colors.items()))
+            parts.append("Colours declared in the template theme: " + ", ".join(f"{k}={v}" for k, v in self.template_colors.items()))
         if self.template_fonts:
-            parts.append("Font del template: " + ", ".join(f"{k}={v}" for k, v in self.template_fonts.items()))
+            parts.append("Template fonts: " + ", ".join(f"{k}={v}" for k, v in self.template_fonts.items()))
         if self.custom_fonts:
-            parts.append("L'utente ha caricato un font del brand: usa font_display/font_text = \"custom\" dove appropriato.")
-        return "\n".join(parts) or "Nessun indizio di brand: scegli tu uno stile pulito e professionale."
+            parts.append("The user uploaded a brand font: use font_display/font_text = \"custom\" where appropriate.")
+        return "\n".join(parts) or "No brand hints: choose a clean, professional style yourself."
+
+    def save(self, directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        meta: dict = {"fonts": {}}
+        if self.logo:
+            (directory / "logo.bin").write_bytes(self.logo[0])
+            meta["logo_mime"] = self.logo[1]
+        for weight, data in self.custom_fonts.items():
+            name = f"font-{weight}.bin"
+            (directory / name).write_bytes(data)
+            meta["fonts"][str(weight)] = name
+        (directory / "brand.json").write_text(json.dumps(meta))
+
+    @classmethod
+    def load(cls, directory: Path) -> Brand:
+        b = cls()
+        meta_path = directory / "brand.json"
+        if not meta_path.exists():
+            return b
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        logo = directory / "logo.bin"
+        if logo.exists() and meta.get("logo_mime"):
+            b.logo = (logo.read_bytes(), meta["logo_mime"])
+        for weight, name in (meta.get("fonts") or {}).items():
+            if not isinstance(name, str) or "/" in name or "\\" in name or name.startswith("."):
+                continue
+            font = directory / name
+            if font.exists() and font.is_file():
+                b.custom_fonts[str(weight)] = font.read_bytes()
+        return b
 
 
 def _hex(rgb) -> str:

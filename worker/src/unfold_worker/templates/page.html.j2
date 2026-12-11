@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Unfold">
 <title>{{ story.title }}</title>
-<style>
+<style id="unfold-fonts">
 {{ fonts }}
+</style>
+<style>
 {{ vars }}
 {{ css }}
 </style>
@@ -21,8 +23,13 @@
 {% if c and (c.kicker or c.title or c.text) %}<div class="cap">{% if c.kicker %}<div class="t">{{ c.kicker | md }}</div>{% endif %}{% if c.title %}<div class="h">{{ c.title | md }}</div>{% endif %}{% if c.text %}<div class="d">{{ c.text | md }}</div>{% endif %}</div>{% endif %}
 {%- endmacro -%}
 
+{%- macro visual(id, v) -%}
+{% if v.kind == "custom" %}<div class="vis-host" id="{{ id }}" data-visual="custom" data-steps="{{ v.steps }}" role="img" aria-label="{{ v.intent }}">{{ v.svg | safe }}</div>
+{%- else %}<div class="vis-host" id="{{ id }}" data-visual="{{ v.kind }}"><script type="application/json">{{ v | spec_json }}</script></div>{% endif %}
+{%- endmacro -%}
+
 {%- macro scene(id, s) -%}
-<div class="scene-host" id="{{ id }}" data-scene><script type="application/json">{{ s | scene_json }}</script></div>
+<div class="scene-host" id="{{ id }}" data-scene role="img" aria-label="{{ s.alt }}"><script type="application/json">{{ {"code": s.code or "", "alt": s.alt} | json_safe }}</script></div>
 {%- endmacro -%}
 
 {%- macro src(t) -%}{% if t %}<div class="src">{{ t | md }}</div>{% endif %}{%- endmacro -%}
@@ -34,7 +41,7 @@
 </ol></div></header>
 {% endif %}
 
-<section class="hero{% if not story.hero.scene %} solo{% endif %}" id="top">
+<section class="hero{% if not story.hero.visual and not (story.hero.scene and story.hero.scene.code) %} solo{% endif %}{% if story.hero.scene and story.hero.scene.code %} has-scene{% endif %}" id="top">
   {% if "orbit" in theme.motifs %}<svg class="deco" viewBox="0 0 640 640" aria-hidden="true"><circle cx="320" cy="320" r="310" fill="none" stroke="var(--accent-100)"/><circle cx="320" cy="10" r="6" fill="var(--accent)"/><circle cx="320" cy="320" r="220" fill="none" stroke="var(--line-2)" stroke-dasharray="2 8"/></svg>{% endif %}
   <div class="wrap">
     <div>
@@ -43,7 +50,8 @@
       {% if story.hero.lead %}<p class="lead reveal">{{ story.hero.lead | md }}</p>{% endif %}
       {% if story.hero.kpis %}<div class="kpis reveal" style="--n:{{ story.hero.kpis | length }}">{% for k in story.hero.kpis %}<div class="kpi"><div class="v" {% if k.value | replace(",", ".") | float(-1) != -1 %}data-count="{{ k.value }}"{% endif %}>{{ k.value }}</div><div class="l">{{ k.label | md }}</div></div>{% endfor %}</div>{% endif %}
     </div>
-    {% if story.hero.scene %}<div class="hero-art reveal">{{ scene("sc-hero", story.hero.scene) }}</div>{% endif %}
+    {% if story.hero.scene and story.hero.scene.code %}<div class="hero-art reveal">{{ scene("sc-hero", story.hero.scene) }}</div>
+    {% elif story.hero.visual %}<div class="hero-art reveal"><div class="vis-card">{{ visual("vi-hero", story.hero.visual) }}</div></div>{% endif %}
   </div>
   <div class="scroll-cue"><i></i>Scroll</div>
 </section>
@@ -68,9 +76,13 @@
       <div class="blk sub-head"><h3 class="reveal">{{ b.title | md }}</h3>{% if b.text %}<p class="reveal">{{ b.text | md }}</p>{% endif %}</div>
     {% elif b.type == "scene" %}
       {% set ns.last = bid %}
-      <div class="blk"><div class="stage reveal">{{ caption(b.caption) }}{{ scene(bid, b.scene) }}</div>{{ src(b.source) }}</div>
-    {% elif b.type == "scene_pair" %}
-      <div class="blk"><div class="duo">{% for it in b.items %}<div class="stage reveal">{{ caption(it.caption) }}{{ scene(bid ~ "-" ~ loop.index, it.scene) }}</div>{% endfor %}</div>{{ src(b.source) }}</div>
+      {% if b.scene.code %}<div class="blk scene-blk"><div class="stage scene-stage reveal">{{ caption(b.caption) }}{{ scene(bid, b.scene) }}</div>{% if b.scene.steps %}<div class="steps scene-steps" style="--n:{{ b.scene.steps | length }}" data-sync="{{ bid }}">{% for s in b.scene.steps %}<div class="st reveal"><span class="n">{{ loop.index }}</span><h4>{{ s.title | md }}</h4>{% if s.text %}<p>{{ s.text | md }}</p>{% endif %}</div>{% endfor %}</div>{% endif %}{{ src(b.source) }}</div>{% endif %}
+    {% elif b.type == "visual" %}
+      {% set ns.last = bid %}
+      <div class="blk"><div class="stage reveal">{{ caption(b.caption) }}{{ visual(bid, b.visual) }}</div>{{ src(b.source) }}</div>
+    {% elif b.type == "visual_pair" %}
+      {% set ns.last = "" %}
+      <div class="blk"><div class="duo">{% for it in b.items %}<div class="stage reveal">{{ caption(it.caption) }}{{ visual(bid ~ "-" ~ loop.index, it.visual) }}</div>{% endfor %}</div>{{ src(b.source) }}</div>
     {% elif b.type == "points" %}
       <div class="blk"><div class="points" style="--n:{{ b.items | length }}">{% for p in b.items %}<div class="point {{ p.tone }} reveal"><div class="k"><i></i>{{ p.title | md }}</div><p>{{ p.text | md }}</p></div>{% endfor %}</div>{{ src(b.source) }}</div>
     {% elif b.type == "stages" %}
@@ -110,6 +122,8 @@
 </section>
 
 <script>{{ js_page }}</script>
-<script>{{ js_scenes }}</script>
+<script>{{ js_visuals }}</script>
+{% if has_scenes %}<script id="unfold-iso" type="application/json">{{ iso_kit }}</script>
+<script>{{ js_frames }}</script>{% endif %}
 </body>
 </html>

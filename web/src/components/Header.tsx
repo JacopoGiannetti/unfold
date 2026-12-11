@@ -1,71 +1,64 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Arrow } from "@/components/controls";
 import { logout } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 
 const SITE_LINKS = [
-  { href: "#come", label: "Come funziona" },
-  { href: "#esempio", label: "Esempio" },
+  { href: "/#motion", label: "Motion" },
+  { href: "/#reports", label: "Reports" },
+  { href: "/#styles", label: "Styles" },
 ];
 const APP_LINKS = [
-  { href: "/app", label: "Le mie dashboard" },
-  { href: "/app/new", label: "Nuova" },
+  { href: "/app", label: "Library" },
+  { href: "/app/new", label: "New" },
 ];
 
-/* Barra in alto: larga in cima alla pagina, si compatta in una pillola sospesa quando si scorre */
+export function Logo({ href = "/" }: { href?: string }) {
+  return (
+    <Link className="logo" href={href} aria-label="Unfold, home">
+      <span className="mark" aria-hidden="true" />
+      unfold
+    </Link>
+  );
+}
+
 export default function Header({ variant = "site" }: { variant?: "site" | "app" }) {
-  const [compact, setCompact] = useState(false);
-  const [active, setActive] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
   const user = useUser();
   const router = useRouter();
+  const path = usePathname();
   const links = variant === "app" ? APP_LINKS : SITE_LINKS;
 
   useEffect(() => {
-    const forced = new URLSearchParams(location.search).has("compactbar"); // solo per gli screenshot di verifica
-    const onScroll = () => {
-      setCompact(forced || scrollY > 60);
-      if (variant === "app") { setActive(location.pathname); return; }
-      let cur: string | null = null;
-      for (const l of SITE_LINKS) {
-        const el = document.querySelector(l.href);
-        if (el && el.getBoundingClientRect().top < innerHeight * 0.4) cur = l.href;
-      }
-      setActive(cur);
-    };
+    const onScroll = () => setScrolled(scrollY > 8);
     onScroll();
     addEventListener("scroll", onScroll, { passive: true });
     return () => removeEventListener("scroll", onScroll);
-  }, [variant]);
+  }, []);
 
   const out = async () => { await logout().catch(() => {}); router.replace("/"); router.refresh(); };
 
   return (
-    <header className={`top${compact ? " compact" : ""}`}>
-      <div className="bar">
-        <Link className="logo" href="/" aria-label="Unfold, pagina iniziale">
-          <span className="mark" aria-hidden="true" />
-          <span className="word">unfold</span>
-        </Link>
-        <nav aria-label="Sezioni">
-          {links.map((l) => (
-            l.href.startsWith("/")
-              ? <Link key={l.href} href={l.href} className={active === l.href ? "on" : ""}>{l.label}</Link>
-              : <a key={l.href} href={l.href} className={active === l.href ? "on" : ""}>{l.label}</a>
-          ))}
+    <header className={`top${scrolled ? " scrolled" : ""}`}>
+      <div className="wrap bar">
+        <Logo href={variant === "app" ? "/app" : "/"} />
+        <nav aria-label="Sections">
+          {links.map((l) => <Link key={l.href} href={l.href} className={path === l.href ? "on" : ""}>{l.label}</Link>)}
         </nav>
         <div className="top-actions">
           {user === undefined ? null : user ? (
             variant === "app"
-              ? <button type="button" className="btn sm ghost" onClick={out} title={user.email}>Esci</button>
-              : <Link className="btn sm ghost" href="/app">Le mie dashboard</Link>
+              ? <button type="button" className="link-btn" onClick={out} title={user.email}>Sign out</button>
+              : <Link className="btn sm" href="/app">Open Unfold</Link>
           ) : (
-            <Link className="btn sm ghost" href="/login">Accedi</Link>
+            <>
+              <Link className="link-btn" href="/login">Sign in</Link>
+              <Link className="btn sm" href="/app/new">Get started</Link>
+            </>
           )}
-          {variant === "site" && <Link className="btn sm cta-top" href="/app/new">Crea dashboard <Arrow size={14} /></Link>}
         </div>
       </div>
     </header>

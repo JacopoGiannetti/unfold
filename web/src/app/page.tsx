@@ -1,87 +1,98 @@
 import Link from "next/link";
-import { Arrow, ScaledFrame } from "@/components/controls";
-import Header from "@/components/Header";
-import LabScene from "@/components/LabScene";
+import Cells from "@/components/Cells";
+import Fold from "@/components/Fold";
+import Header, { Logo } from "@/components/Header";
+import Live from "@/components/Live";
+import StyleSwitch from "@/components/StyleSwitch";
 import { demoUrl } from "@/lib/api";
-
-const SITE = { accent: "#F26A1B", deep: "#10233F" };
 
 export default function Home() {
   return (
     <>
       <Header />
-
       <main>
         <section className="hero">
-          <svg className="orbit" viewBox="0 0 640 640" aria-hidden="true"><circle cx="320" cy="320" r="310" fill="none" stroke="var(--accent-100)" /><circle cx="320" cy="10" r="6" fill="var(--accent)" /><circle cx="320" cy="320" r="220" fill="none" stroke="var(--line-2)" strokeDasharray="2 8" /></svg>
-          <div className="wrap grid">
-            <div className="copy">
-              <div className="eyebrow"><Arrow />Da documento a dashboard animata</div>
-              <h1>Ogni documento, una storia che <em>si spiega da sola</em></h1>
-              <p className="lead">Carica un PDF, una presentazione o un testo. Unfold lo trasforma in una dashboard scorrevole, con il tuo brand e animazioni che mostrano i processi passo dopo passo.</p>
-              <div className="cta">
-                <Link className="btn orange" href="/app/new">Inizia ora <Arrow size={18} /></Link>
-                <a className="btn ghost" href="#esempio">Guarda un esempio</a>
+          <div className="wrap">
+            <div className="hero-top">
+            <h1>Open the slide. There&apos;s a film inside.</h1>
+            <div className="hero-row">
+              <p className="sub">From a process or a spreadsheet to an animation or a report you can present.</p>
+              <div className="acts">
+                <Link className="btn" href="/app/new?p=motion">Create an animation</Link>
+                <Link className="link" href="/app/new?p=report">Or a report from your numbers</Link>
               </div>
-              <ul className="facts">
-                <li><b>1 file</b><span>HTML unico, si apre ovunque</span></li>
-                <li><b>6</b><span>tipi di animazione dei processi</span></li>
-                <li><b>Il tuo</b><span>logo, colori e font</span></li>
-              </ul>
             </div>
-            <div className="browser">
-              <div className="bar"><i /><i /><i /><span>dashboard.html</span></div>
-              <ScaledFrame src={demoUrl(SITE)} title="Esempio di dashboard" height={1000} />
             </div>
-          </div>
-          <span className="quarter" aria-hidden="true" />
-        </section>
-
-        <section className="sec cream" id="come">
-          <div className="wrap">
-            <div className="sec-head">
-              <div><div className="eyebrow"><Arrow />01 · Come funziona</div><h2>Un laboratorio di <em>agenti autonomi</em></h2></div>
-              <p>Carichi i tuoi file e cinque agenti AI li lavorano come in una catena di montaggio: leggono, cercano ispirazione, disegnano, scrivono la storia e controllano il risultato.</p>
-            </div>
-          </div>
-          <LabScene />
-        </section>
-
-        <section className="sec tint" id="esempio">
-          <div className="wrap">
-            <div className="sec-head">
-              <div><div className="eyebrow"><Arrow />02 · Esempio</div><h2>Processi che <em>si vedono</em></h2></div>
-              <p>Ogni concetto diventa una scena: una linea con controlli di qualità, un ciclo continuo, un coordinatore con più agenti, un magazzino condiviso.</p>
-            </div>
-            <div className="browser wide">
-              <div className="bar"><i /><i /><i /><span>northwind-report.html</span></div>
-              <ScaledFrame src={demoUrl(SITE)} title="Dashboard di esempio completa" height={900} />
-            </div>
+            <Fold src={demoUrl({ product: "motion", preset: "executive" }, true)} />
           </div>
         </section>
 
-        <section className="sec" id="inizia">
+        <section className="sec" id="motion">
           <div className="wrap">
-            <div className="start">
-              <div>
-                <div className="eyebrow"><Arrow />03 · Inizia</div>
-                <h2>La tua prossima presentazione <em>merita di più</em></h2>
-                <p>Crea un account, carica i tuoi file e condividi la dashboard con un link. Se serve, proteggila con un PIN.</p>
-              </div>
-              <div className="cta">
-                <Link className="btn orange" href="/app/new">Crea la tua dashboard <Arrow size={18} /></Link>
-                <Link className="btn ghost" href="/login">Accedi</Link>
-              </div>
+            <div className="head">
+              <h2>Two things, done well.</h2>
+              <p className="lede">Unfold doesn&apos;t redo your deck. It takes the part that words can&apos;t carry, a process or six months of numbers, and makes people see it.</p>
             </div>
+            <div className="duo">
+              <article className="prod motion">
+                <h3>Motion</h3>
+                <p className="say">A process becomes an animation.</p>
+                <dl>
+                  <dt>In</dt><dd>A description, a slide or a document.</dd>
+                  <dt>Out</dt><dd>A 1920×1080 MP4 to drop into PowerPoint, or a link.</dd>
+                </dl>
+                <p className="go"><Link className="btn sm" href="/app/new?p=motion">Try Motion</Link></p>
+                <div className="peek"><Live src={demoUrl({ product: "motion", preset: "vivid" }, true)} title="Sample animation" width={1920} height={1080} /></div>
+              </article>
+              <article className="prod reports" id="reports">
+                <h3>Reports</h3>
+                <p className="say">Numbers become a story.</p>
+                <dl>
+                  <dt>In</dt><dd>An Excel or CSV file, plus the deck or two lines of context.</dd>
+                  <dt>Out</dt><dd>A web report with a link. Next month you upload the new file and it updates.</dd>
+                </dl>
+                <p className="go"><Link className="btn sm" href="/app/new?p=report">Try Reports</Link></p>
+                <div className="peek"><Live src={demoUrl({ preset: "editorial" })} title="Sample report" width={1440} height={810} /></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="sec styles" id="styles">
+          <div className="wrap">
+            <div className="head">
+              <h2>Five ready styles, or your own.</h2>
+              <p className="lede">Pick a style and watch the same animation change. What you see on the right is the engine running, not a picture.</p>
+            </div>
+            <StyleSwitch />
+          </div>
+        </section>
+
+        <section className="sec">
+          <div className="wrap">
+            <div className="head">
+              <h2>The code reads the numbers, not the AI.</h2>
+              <p className="lede">In reports the AI chooses what to show and how to tell it. Every figure stays a reference to the cell it comes from: no numbers rewritten from memory.</p>
+            </div>
+            <Cells />
+          </div>
+        </section>
+
+        <section className="end">
+          <div className="wrap">
+            <h2>At your next meeting, show it.</h2>
+            <Link className="btn" href="/app/new">Start from a process</Link>
           </div>
         </section>
       </main>
-
       <footer className="foot">
-        <span className="quarter" aria-hidden="true" />
         <div className="wrap">
-          <a className="logo light" href="#top"><span className="mark" aria-hidden="true" />unfold</a>
-          <span>Documenti che si spiegano da soli.</span>
+          <Logo />
+          <nav aria-label="Footer">
+            <Link href="/#motion">Motion</Link>
+            <Link href="/#reports">Reports</Link>
+            <Link href="/login">Sign in</Link>
+          </nav>
         </div>
       </footer>
     </>

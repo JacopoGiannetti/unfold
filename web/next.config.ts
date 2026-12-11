@@ -6,6 +6,8 @@ const WORKER_INTERNAL = process.env.WORKER_INTERNAL_URL ?? "http://127.0.0.1:878
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // Il proxy di Next taglia i body a 10 MB. Cloud Run ne accetta 32: i caricamenti arrivano a pezzi da 6.
+  experimental: { proxyClientMaxBodySize: "32mb" },
   // permette di aprire il server di sviluppo anche dall'indirizzo IP di WSL / della rete locale
   allowedDevOrigins: ["172.*.*.*", "10.*.*.*", "192.168.*.*"],
   async rewrites() {

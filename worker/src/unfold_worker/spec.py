@@ -1,14 +1,16 @@
-"""Modello dati di una dashboard Unfold: tema (stile) e storia (contenuti + scene).
+"""Modello dati di una dashboard Unfold: tema (stile) e storia (contenuti + visual).
 
 Claude produce JSON conforme a questi modelli; il renderer li trasforma in HTML.
-Le scene sono descritte da un template e pochi parametri: il motore JS impagina da solo.
+Ogni visual (grafico o schema) è descritto dai suoi dati: il motore JS impagina e anima da solo.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .svgsafe import clean_svg
 
 FONT_FAMILIES = [
     "geist-sans", "inter", "manrope", "dm-sans", "plus-jakarta-sans", "space-grotesk",
@@ -55,120 +57,348 @@ class Theme(Strict):
     style_notes: str | None = Field(None, description="Note sullo stile ricavate dai riferimenti")
 
 
-# ---------------------------------------------------------------- scene
-Actor = Literal["person", "person:laptop", "person:point", "person:clipboard", "robot"]
+# ---------------------------------------------------------------- visual
+Tone = Literal["accent", "ok", "warn", "bad"]
+INTENT = "What the reader must understand at a glance, in one sentence. Write it first: it decides the visual."
+UNIT = "Unit of the values, e.g. '%', '€', 'k€', 'ore', 'pz'"
 
 
-class Station(Strict):
-    label: str | None = Field(None, description="Nome breve della fase (max 18 caratteri)")
-    kind: Literal["work", "gate", "press", "inspect", "filter"] = "work"
-    actors: list[Actor] = Field(default_factory=lambda: ["person", "robot"], max_length=3)
-    artifact: str | None = Field(None, description="Documento/oggetto prodotto in questa fase, es. 'spec.md'")
-    say: str | None = Field(None, description="Fumetto brevissimo sopra l'attore (max 12 caratteri)")
-    check: bool = False
-    reject_every: int | None = Field(None, ge=2, le=8)
-    color: Literal["ok", "warn"] | None = None
+class Series(Strict):
+    name: str | None = Field(None, description="Legend label (needed when there are 2+ series)")
+    values: list[float | None]
 
 
-class Zone(Strict):
+class BarsVisual(Strict):
+    """Amounts compared across categories."""
+    kind: Literal["bars"]
+    intent: str = Field(description=INTENT)
+    categories: list[str] = Field(min_length=1, max_length=12)
+    series: list[Series] = Field(min_length=1, max_length=4)
+    stacked: bool = Field(False, description="Stack the series (composition of each category)")
+    unit: str | None = Field(None, description=UNIT)
+    highlight: int | None = Field(None, ge=0, description="Index of the category to emphasise")
+    sort: bool = Field(False, description="Sort categories by value, largest first")
+    orientation: Literal["auto", "horizontal", "vertical"] = "auto"
+
+    @model_validator(mode="after")
+    def _check(self):
+        for s in self.series:
+            if len(s.values) != len(self.categories):
+                raise ValueError("bars: every series needs exactly one value per category")
+        if self.highlight is not None and self.highlight >= len(self.categories):
+            raise ValueError("bars: highlight is out of range")
+        return self
+
+
+class Annotation(Strict):
+    at: int = Field(ge=0, description="Index on the x axis")
+    label: str
+
+
+class LineVisual(Strict):
+    """A change over time."""
+    kind: Literal["line"]
+    intent: str = Field(description=INTENT)
+    x: list[str] = Field(min_length=2, max_length=36, description="Labels of the x axis (periods)")
+    series: list[Series] = Field(min_length=1, max_length=4)
+    unit: str | None = Field(None, description=UNIT)
+    annotations: list[Annotation] = Field(default_factory=list, max_length=4)
+    area: bool | None = Field(None, description="Fill under the line (default: yes with one series)")
+    y_min: float | None = Field(None, description="Lower bound of the y axis, if it must not be automatic")
+
+    @model_validator(mode="after")
+    def _check(self):
+        for s in self.series:
+            if len(s.values) != len(self.x):
+                raise ValueError("line: every series needs exactly one value per x label")
+        for a in self.annotations:
+            if a.at >= len(self.x):
+                raise ValueError("line: annotation index out of range")
+        return self
+
+
+class Part(Strict):
+    label: str
+    value: float = Field(ge=0)
+    highlight: bool = False
+
+
+class CenterLabel(Strict):
+    value: str
+    label: str | None = None
+
+
+class DonutVisual(Strict):
+    """Parts of a whole."""
+    kind: Literal["donut"]
+    intent: str = Field(description=INTENT)
+    parts: list[Part] = Field(min_length=2, max_length=7)
+    center: CenterLabel | None = None
+    unit: str | None = Field(None, description=UNIT)
+
+
+class Amount(Strict):
+    label: str
+    value: float
+
+
+class WaterfallVisual(Strict):
+    """How a total is built or eroded step by step."""
+    kind: Literal["waterfall"]
+    intent: str = Field(description=INTENT)
+    start: Amount
+    steps: list[Amount] = Field(min_length=1, max_length=8, description="Deltas: positive adds, negative subtracts")
+    end_label: str = Field(description="Label of the resulting total")
+    unit: str | None = Field(None, description=UNIT)
+
+
+class FunnelVisual(Strict):
+    """Progressive drop-off between stages."""
+    kind: Literal["funnel"]
+    intent: str = Field(description=INTENT)
+    stages: list[Amount] = Field(min_length=2, max_length=7)
+    unit: str | None = Field(None, description=UNIT)
+
+
+class ProgressItem(Strict):
+    label: str
+    value: float
+    target: float | None = None
+    max: float | None = Field(None, description="Full scale (default 100 with unit '%')")
+    display: str | None = Field(None, description="Text shown instead of the raw value, e.g. '7 su 10'")
+
+
+class ProgressVisual(Strict):
+    """Progress towards goals or values against a target."""
+    kind: Literal["progress"]
+    intent: str = Field(description=INTENT)
+    items: list[ProgressItem] = Field(min_length=1, max_length=8)
+    unit: str | None = Field(None, description=UNIT)
+
+
+class Axis(Strict):
+    label: str | None = None
+    low: str | None = Field(None, description="Meaning of the low end, e.g. 'Basso'")
+    high: str | None = Field(None, description="Meaning of the high end, e.g. 'Alto'")
+
+
+class MatrixItem(Strict):
+    label: str
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    highlight: bool = False
+
+
+class MatrixVisual(Strict):
+    """Items positioned on two criteria (2x2 matrix)."""
+    kind: Literal["matrix"]
+    intent: str = Field(description=INTENT)
+    x_axis: Axis
+    y_axis: Axis
+    quadrants: list[str] | None = Field(None, min_length=4, max_length=4, description="Top-left, top-right, bottom-left, bottom-right")
+    items: list[MatrixItem] = Field(min_length=1, max_length=14)
+
+
+class FlowNode(Strict):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,24}$")
+    label: str
+    kind: Literal["start", "step", "decision", "end", "data", "wait"] = "step"
+    note: str | None = Field(None, description="Short secondary line: who, where, how long")
+    tone: Tone | None = None
+
+
+class FlowEdge(Strict):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    from_: int = Field(alias="from", ge=0)
-    to: int = Field(ge=0)
-    label: str | None = None
-    style: Literal["dashed", "soft", "solid"] | None = None
+    from_: str = Field(alias="from")
+    to: str
+    label: str | None = Field(None, description="Condition or what passes, e.g. 'sì', 'no', 'ordine'")
 
 
-class PipelineScene(Strict):
-    template: Literal["pipeline"]
-    stations: list[Station] = Field(min_length=1, max_length=7)
-    start: Literal["idea", "box", "doc", "source"] = "box"
-    source_label: str | None = None
-    end: Literal["cloud", "store", "pile", "none"] = "none"
-    end_label: str | None = None
-    turn: bool = Field(False, description="Linea a L, utile con 4+ stazioni per una scena più compatta")
-    zones: list[Zone] = []
-    chaos_until: int | None = Field(None, description="Indice stazione fino a cui i colli sono disordinati")
-    overhead: dict | None = Field(None, description="{'label': ...} binario sopraelevato condiviso da tutte le fasi")
-    hq: dict | None = Field(None, description="{'label': ...} sala di controllo sullo sfondo")
-    area: bool = False
-    speed: float | None = None
-    gap: float | None = None
-    alt: str | None = None
+class FlowVisual(Strict):
+    """A process with order, branches, decisions and loops (auto layout)."""
+    kind: Literal["flow"]
+    intent: str = Field(description=INTENT)
+    nodes: list[FlowNode] = Field(min_length=2, max_length=14)
+    edges: list[FlowEdge] = Field(min_length=1, max_length=22)
+    direction: Literal["auto", "right", "down"] = "auto"
+
+    @model_validator(mode="after")
+    def _check(self):
+        ids = [n.id for n in self.nodes]
+        if len(set(ids)) != len(ids):
+            raise ValueError("flow: node ids must be unique")
+        for e in self.edges:
+            if e.from_ not in ids or e.to not in ids:
+                raise ValueError(f"flow: edge {e.from_}->{e.to} references an unknown node id")
+        return self
 
 
-class LoopScene(Strict):
-    template: Literal["loop"]
-    stations: list[str] = Field(min_length=3, max_length=8)
-    center_label: str | None = None
-    overseers: int = Field(2, ge=0, le=3)
-    overseers_label: str | None = None
-    speed: float | None = None
-    alt: str | None = None
+class LaneStep(Strict):
+    lane: int = Field(ge=0, description="Index in lanes")
+    label: str
+    note: str | None = None
+    tone: Tone | None = None
 
 
-class Spoke(Strict):
-    label: str | None = None
-    actor: Actor = "robot"
+class SwimlaneVisual(Strict):
+    """Who does what: ordered steps across roles, teams or systems."""
+    kind: Literal["swimlane"]
+    intent: str = Field(description=INTENT)
+    lanes: list[str] = Field(min_length=2, max_length=6)
+    steps: list[LaneStep] = Field(min_length=2, max_length=12, description="In chronological order")
+
+    @model_validator(mode="after")
+    def _check(self):
+        if any(s.lane >= len(self.lanes) for s in self.steps):
+            raise ValueError("swimlane: a step references a lane index that does not exist")
+        return self
 
 
-class HubScene(Strict):
-    template: Literal["hub"]
-    spokes: list[Spoke] = Field(min_length=2, max_length=6)
-    center_label: str | None = None
-    center_actor: Actor = "person:laptop"
-    back_tag: str | None = Field(None, description="Etichetta corta sui colli di ritorno, es. 'PR'")
-    alt: str | None = None
+class CycleStep(Strict):
+    label: str
+    note: str | None = None
 
 
-class StairsScene(Strict):
-    template: Literal["stairs"]
-    steps: list[str] = Field(min_length=3, max_length=8)
-    step_seconds: float | None = None
-    alt: str | None = None
+class CycleVisual(Strict):
+    """A repeating, iterative process."""
+    kind: Literal["cycle"]
+    intent: str = Field(description=INTENT)
+    steps: list[CycleStep] = Field(min_length=3, max_length=8)
+    center: str | None = Field(None, description="What the cycle produces or revolves around")
 
 
-class Store(Strict):
-    label: str | None = None
-    kind: Literal["boxes", "books"] = "boxes"
+class TreeNode(Strict):
+    label: str
+    note: str | None = None
+    children: list[TreeNode] = Field(default_factory=list, max_length=8)
 
 
-class Client(Strict):
-    label: str | None = None
+class TreeVisual(Strict):
+    """A breakdown, hierarchy or organisation."""
+    kind: Literal["tree"]
+    intent: str = Field(description=INTENT)
+    root: TreeNode
+
+    @model_validator(mode="after")
+    def _check(self):
+        def walk(n: TreeNode, d: int) -> int:
+            if d > 3:
+                raise ValueError("tree: at most 3 levels below the root")
+            return 1 + sum(walk(c, d + 1) for c in n.children)
+        if walk(self.root, 0) > 28:
+            raise ValueError("tree: at most 28 nodes")
+        if not self.root.children:
+            raise ValueError("tree: the root needs children")
+        return self
 
 
-class Flow(Strict):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    from_: str = Field(alias="from", pattern=r"^[cs]\d$", description="'c0' = cliente 0, 's1' = deposito 1")
-    to: str = Field(pattern=r"^[cs]\d$")
-    label: str | None = None
+class VennSet(Strict):
+    label: str
+    note: str | None = None
 
 
-class ExchangeScene(Strict):
-    template: Literal["exchange"]
-    stores: list[Store] = Field(min_length=1, max_length=3)
-    clients: list[Client] = Field(min_length=1, max_length=4)
-    flows: list[Flow] = Field(min_length=1, max_length=5)
-    alt: str | None = None
+class VennVisual(Strict):
+    """Overlap between two or three groups."""
+    kind: Literal["venn"]
+    intent: str = Field(description=INTENT)
+    sets: list[VennSet] = Field(min_length=2, max_length=3)
+    overlap: str | None = Field(None, description="What lives in the intersection of all sets")
 
 
-class Party(Strict):
-    actor: Actor = "person:laptop"
-    label: str | None = None
+class Layer(Strict):
+    label: str
+    items: list[str] = Field(default_factory=list, max_length=6)
+    note: str | None = None
+    highlight: bool = False
 
 
-class DialogScene(Strict):
-    template: Literal["dialog"]
-    left: Party = Party()
-    right: Party = Party(actor="robot")
-    forward: str | None = None
-    back: str | None = None
-    alt: str | None = None
+class LayersVisual(Strict):
+    """Levels built on each other: architecture, stack, maturity, priorities. Top first."""
+    kind: Literal["layers"]
+    intent: str = Field(description=INTENT)
+    layers: list[Layer] = Field(min_length=2, max_length=7)
+    shape: Literal["stack", "pyramid"] = "stack"
 
 
-Scene = Annotated[
-    PipelineScene | LoopScene | HubScene | StairsScene | ExchangeScene | DialogScene,
-    Field(discriminator="template"),
+class GanttTask(Strict):
+    label: str
+    start: int = Field(ge=0, description="Index in periods")
+    end: int = Field(ge=0, description="Index in periods (inclusive)")
+    milestone: bool = False
+    group: str | None = Field(None, description="Workstream; tasks of the same group share a color")
+    tone: Tone | None = None
+
+
+class GanttVisual(Strict):
+    """A plan over time with parallel workstreams."""
+    kind: Literal["gantt"]
+    intent: str = Field(description=INTENT)
+    periods: list[str] = Field(min_length=2, max_length=24)
+    tasks: list[GanttTask] = Field(min_length=1, max_length=14)
+    now: int | None = Field(None, ge=0, description="Index of the current period, if the source says where we are")
+
+    @model_validator(mode="after")
+    def _check(self):
+        n = len(self.periods)
+        for t in self.tasks:
+            if t.start > t.end or t.end >= n:
+                raise ValueError(f"gantt: task '{t.label}' must have start <= end < {n}")
+        if self.now is not None and self.now >= n:
+            raise ValueError("gantt: now is out of range")
+        return self
+
+
+class RadialNode(Strict):
+    label: str
+    note: str | None = None
+
+
+class RadialVisual(Strict):
+    """One center connected to many: ecosystem, stakeholders, sources, channels."""
+    kind: Literal["radial"]
+    intent: str = Field(description=INTENT)
+    center: str
+    nodes: list[RadialNode] = Field(min_length=3, max_length=8)
+    links: Literal["out", "in", "both", "none"] = Field("out", description="Direction of what flows between center and nodes")
+
+
+class CustomVisual(Strict):
+    """A diagram drawn by hand as SVG, for ideas that no other kind expresses."""
+    kind: Literal["custom"]
+    intent: str = Field(description=INTENT)
+    svg: str = Field(max_length=60000, description="One <svg viewBox='0 0 W H'> element, rules in the guide")
+    steps: int = Field(0, ge=0, le=12, description="Number of data-step groups to cycle through (0 = no loop)")
+
+    @field_validator("svg")
+    @classmethod
+    def _safe(cls, v: str) -> str:
+        return clean_svg(v)
+
+
+Visual = Annotated[
+    BarsVisual | LineVisual | DonutVisual | WaterfallVisual | FunnelVisual | ProgressVisual | MatrixVisual
+    | FlowVisual | SwimlaneVisual | CycleVisual | TreeVisual | VennVisual | LayersVisual | GanttVisual
+    | RadialVisual | CustomVisual,
+    Field(discriminator="kind"),
 ]
+
+
+# ---------------------------------------------------------------- scene animate
+class SceneStep(Strict):
+    title: str = Field(description="2-5 words")
+    text: str | None = Field(None, description="≤ 20 words")
+
+
+class Scene(Strict):
+    """An animated isometric illustration designed for this content. The scene designer writes its code from the brief."""
+    brief: str = Field(min_length=80, max_length=3500, description=(
+        "Art direction for the scene designer, written like a director's brief: the setting, every actor and object, "
+        "what moves from where to where, what changes state and when, the real labels and numbers to show, "
+        "and one beat per step. Include the facts it needs: the designer does not see the document."))
+    alt: str = Field(description="One sentence: what the animation shows (accessibility)")
+    steps: list[SceneStep] = Field(default_factory=list, max_length=6, description=(
+        "Narrative beats shown as cards under the scene and lit in sync with the animation. 0 or 3-5."))
+    code: str | None = Field(None, max_length=80000, description="Leave out: written later by the scene designer")
 
 
 # ---------------------------------------------------------------- blocchi di contenuto
@@ -185,14 +415,21 @@ class SceneBlock(Strict):
     source: str | None = None
 
 
-class ScenePairItem(Strict):
+class VisualBlock(Strict):
+    type: Literal["visual"]
     caption: Caption | None = None
-    scene: Scene
+    visual: Visual
+    source: str | None = None
 
 
-class ScenePair(Strict):
-    type: Literal["scene_pair"]
-    items: list[ScenePairItem] = Field(min_length=2, max_length=2)
+class VisualPairItem(Strict):
+    caption: Caption | None = None
+    visual: Visual
+
+
+class VisualPair(Strict):
+    type: Literal["visual_pair"]
+    items: list[VisualPairItem] = Field(min_length=2, max_length=2)
     source: str | None = None
 
 
@@ -273,7 +510,7 @@ class Card(Strict):
 class Cards(Strict):
     type: Literal["cards"]
     items: list[Card] = Field(min_length=1, max_length=6)
-    sync: bool = Field(False, description="Si accendono seguendo le fasi della scena precedente")
+    sync: bool = Field(False, description="Light up in step with the flow/swimlane/cycle/radial visual right before")
 
 
 class Step(Strict):
@@ -346,7 +583,7 @@ class Figures(Strict):
 
 
 Block = Annotated[
-    SceneBlock | ScenePair | Statement | SubHead | Points | Stages | Table | Cards | Steps
+    SceneBlock | VisualBlock | VisualPair | Statement | SubHead | Points | Stages | Table | Cards | Steps
     | Timeline | People | Panels | Note | Figures,
     Field(discriminator="type"),
 ]
@@ -362,7 +599,14 @@ class Hero(Strict):
     title: str = Field(description="Titolo principale; *parola* evidenzia nel colore del brand")
     lead: str | None = None
     kpis: list[Kpi] = Field(default_factory=list, max_length=5)
-    scene: Scene | None = None
+    scene: Scene | None = Field(None, description="The animated picture of the whole story (preferred); steps are not shown in the hero")
+    visual: Visual | None = Field(None, description="A chart instead of a scene, when the headline is a number")
+
+    @model_validator(mode="after")
+    def _one_art(self):
+        if self.scene and self.visual:
+            self.visual = None
+        return self
 
 
 class Section(Strict):
@@ -387,20 +631,69 @@ class Closing(Strict):
 
 
 class Story(Strict):
-    lang: str = "it"
+    lang: str = "en"
     title: str = Field(description="Titolo del documento (tag <title>)")
     hero: Hero
     sections: list[Section] = Field(min_length=1, max_length=10)
     closing: Closing = Closing()
 
 
+class MotionPlan(Strict):
+    """Unfold Motion: one process told as a single animated scene."""
+
+    lang: str = Field("en", description="Language of every label, e.g. 'it', 'en'")
+    title: str = Field(description="What the animation explains, ≤ 8 words, a statement")
+    lead: str | None = Field(None, description="One sentence of context, ≤ 25 words")
+    scene: Scene
+
+
+class ReviewPatch(Strict):
+    """Correzioni della revisione visiva: solo le parti che cambiano, non l'intera storia."""
+
+    hero: Hero | None = Field(None, description="The complete corrected hero, only if it changes")
+    sections: list[Section] = Field(default_factory=list, description="Complete corrected sections (same id), only those that change")
+    remove: list[str] = Field(default_factory=list, description="Ids of sections to delete")
+    closing: Closing | None = None
+
+
+def apply_patch(story: Story, patch: ReviewPatch) -> Story:
+    data = story.model_dump(by_alias=True, exclude_none=True)
+    if patch.hero:
+        data["hero"] = patch.hero.model_dump(by_alias=True, exclude_none=True)
+    fixed = {s.id: s.model_dump(by_alias=True, exclude_none=True) for s in patch.sections}
+    gone = set(patch.remove) - set(fixed)
+    secs = [fixed.get(s["id"], s) for s in data["sections"] if s["id"] not in gone]
+    data["sections"] = secs or data["sections"]
+    if patch.closing:
+        data["closing"] = patch.closing.model_dump(by_alias=True, exclude_none=True)
+    return Story.model_validate(data)
+
+
+def _strip_code(data):
+    if isinstance(data, dict):
+        return {k: _strip_code(v) for k, v in data.items() if k != "code"}
+    if isinstance(data, list):
+        return [_strip_code(v) for v in data]
+    return data
+
+
+def story_json(story: Story) -> str:
+    """JSON della storia per i prompt di testo: senza il codice delle scene, che resta al designer."""
+    import json
+    return json.dumps(_strip_code(story.model_dump(by_alias=True, exclude_none=True)), ensure_ascii=False)
+
+
 class Options(BaseModel):
     """Scelte dell'utente nell'interfaccia."""
 
+    product: Literal["report", "motion"] = Field("report", description="report: dashboard dei numeri; motion: una sola animazione da esportare in video")
+    preset: str | None = Field(None, description="Stile pronto (vedi presets.py); ignorato se c'è un brand kit")
+    kit: str | None = Field(None, description="Id del brand kit salvato dall'utente")
+    density: Literal["minimal", "balanced", "detailed"] = "balanced"
     audience: Literal["executive", "technical", "general"] = "executive"
     length: Literal["short", "medium", "full"] = "medium"
     motion: Literal["off", "subtle", "full"] = "full"
-    illustrations: Literal["isometric", "none"] = "isometric"
+    illustrations: Literal["auto", "charts", "none", "isometric"] = Field("auto", description="auto: scene animate e grafici; charts: solo grafici; none: niente")
     language: str = "auto"
     mode: Literal["light", "dark", "auto"] = "auto"
     nav: bool = True

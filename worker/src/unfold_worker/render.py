@@ -71,7 +71,7 @@ def scene_colors(theme: Theme) -> dict:
     c = theme.colors.model_dump()
     if theme.mode == "dark":
         c["surface"] = mix(theme.colors.deep, "#000000", 0.35)
-    return {"colors": c}
+    return {"colors": c, "mode": theme.mode}
 
 
 # ---------------------------------------------------------------- font
@@ -124,10 +124,26 @@ def _env() -> Environment:
     env.filters["md"] = md
     env.filters["initials"] = initials
     env.globals["icon"] = lambda n: Markup(icon(n))
-    env.filters["scene_json"] = lambda s: Markup(
+    env.filters["spec_json"] = lambda s: Markup(
         json.dumps(s.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False).replace("</", "<\\/")
     )
+    env.filters["json_safe"] = lambda v: Markup(_json_safe(v))
     return env
+
+
+def _json_safe(v) -> str:
+    """JSON da mettere dentro <script>: niente sequenze che chiudono il tag o aprono commenti."""
+    return json.dumps(v, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def iso_kit() -> str:
+    return _json_safe({"js": (ENGINE / "iso.js").read_text(encoding="utf-8"), "css": (ENGINE / "iso.css").read_text(encoding="utf-8")})
+
+
+def has_scenes(story: Story) -> bool:
+    if story.hero.scene and story.hero.scene.code:
+        return True
+    return any(b.type == "scene" and b.scene.code for s in story.sections for b in s.blocks)
 
 
 def logo_markup(logo: tuple[bytes, str] | None) -> Markup | None:
@@ -150,7 +166,46 @@ def render(story: Story, theme: Theme, *, motion: str = "full", nav: bool = True
         css=Markup((ENGINE / "page.css").read_text(encoding="utf-8")),
         vars=Markup(css_vars(theme)), fonts=Markup(font_faces(theme, custom_fonts)),
         theme_json=Markup(json.dumps(scene_colors(theme))),
-        js_scenes=Markup((ENGINE / "scenes.js").read_text(encoding="utf-8")),
+        js_visuals=Markup((ENGINE / "visuals.js").read_text(encoding="utf-8")),
         js_page=Markup((ENGINE / "page.js").read_text(encoding="utf-8")),
+        has_scenes=has_scenes(story), iso_kit=Markup(iso_kit()),
+        js_frames=Markup((ENGINE / "frames.js").read_text(encoding="utf-8")),
         logo=logo_markup(logo),
+    )
+
+
+def render_scenes(items: list[tuple[str, str, str]], theme: Theme) -> str:
+    """Pagina di prova con sole scene (id, codice, alt), usata per il controllo automatico."""
+    env = _env()
+    tpl = env.get_template("scenes.html.j2")
+    return tpl.render(
+        theme=theme, items=items,
+        css=Markup((ENGINE / "page.css").read_text(encoding="utf-8")),
+        vars=Markup(css_vars(theme)), fonts=Markup(font_faces(theme)),
+        theme_json=Markup(json.dumps(scene_colors(theme))),
+        iso_kit=Markup(iso_kit()), js_frames=Markup((ENGINE / "frames.js").read_text(encoding="utf-8")),
+    )
+
+
+def first_scene(story: Story):
+    if story.hero.scene:
+        return story.hero.scene
+    return next((b.scene for s in story.sections for b in s.blocks if b.type == "scene"), None)
+
+
+def render_motion(story: Story, theme: Theme, *, motion: str = "full",
+                  logo: tuple[bytes, str] | None = None, custom_fonts: dict[str, bytes] | None = None) -> str:
+    """Pagina di Unfold Motion: una sola scena con i suoi passi. Con ?export diventa il fotogramma 16:9 del video."""
+    scene = first_scene(story)
+    if scene is None:
+        raise ValueError("La storia non contiene una scena")
+    plain = lambda t: re.sub(r"[*`]", "", t or "")
+    steps = [{"title": plain(s.title), "text": plain(s.text)} for s in scene.steps]
+    return _env().get_template("motion.html.j2").render(
+        story=story, theme=theme, scene=scene, motion=motion,
+        css=Markup((ENGINE / "page.css").read_text(encoding="utf-8")),
+        vars=Markup(css_vars(theme)), fonts=Markup(font_faces(theme, custom_fonts)),
+        theme_json=Markup(json.dumps(scene_colors(theme))),
+        iso_kit=Markup(iso_kit()), js_frames=Markup((ENGINE / "frames.js").read_text(encoding="utf-8")),
+        steps_json=Markup(_json_safe(steps)), logo=logo_markup(logo),
     )

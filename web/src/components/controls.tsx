@@ -42,7 +42,7 @@ export function Dropzone({ label, hint, accept, multiple = true, files, onChange
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`}>
               <span className="nm">{f.name}</span><span className="sz">{fmtSize(f.size)}</span>
-              <button type="button" aria-label={`Rimuovi ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}>×</button>
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}>×</button>
             </li>
           ))}
         </ul>
@@ -101,18 +101,5 @@ export function ScaledFrame({ src, width = 1440, height = 1000, title, children 
       <iframe title={title} src={src} style={{ width, height, transform: `scale(${scale})` }} />
       {children}
     </div>
-  );
-}
-
-export function Step({ n, title, text, children, done }: { n: string; title: string; text?: string; children: ReactNode; done?: boolean }) {
-  return (
-    <section className={`card step${done ? " done" : ""}`}>
-      <header>
-        <span className="n">{done ? "✓" : n}</span>
-        <div><h3>{title}</h3>{text && <p>{text}</p>}</div>
-      </header>
-      <div className="body">{children}</div>
-      <span className="q" aria-hidden="true" />
-    </section>
   );
 }

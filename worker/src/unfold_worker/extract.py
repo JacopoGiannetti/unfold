@@ -10,7 +10,9 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
-MAX_PDF_BYTES = 30 * 1024 * 1024
+# Sopra questa soglia il PDF non entra nella richiesta al modello (base64, e il limite reale è circa 8 MB).
+INLINE_PDF = 4 * 1024 * 1024
+TEXT_CAP = 500_000
 MAX_IMAGE_EDGE = 1568
 TEXT_EXT = {".txt", ".md", ".markdown", ".csv", ".json", ".yaml", ".yml", ".rtf"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -107,19 +109,29 @@ def _html_text(data: bytes) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+def _pdf_text(data: bytes) -> str:
+    import pymupdf
+
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    text = "\n".join(p.get_text() for p in doc)
+    if len(text) > TEXT_CAP:
+        text = text[:TEXT_CAP] + "\n[…testo troncato…]"
+    return text
+
+
 def extract(files: list[Upload]) -> Content:
     c = Content()
+    budget = INLINE_PDF
     for f in files:
         try:
             if f.ext == ".pdf":
-                if len(f.data) <= MAX_PDF_BYTES:
+                if len(f.data) <= budget:
                     c.blocks.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.standard_b64encode(f.data).decode()}, "title": f.name})
+                    budget -= len(f.data)
                 else:
-                    import pymupdf
-
-                    doc = pymupdf.open(stream=f.data, filetype="pdf")
-                    c.add_text(f.name, "\n".join(p.get_text() for p in doc))
-                    c.notes.append(f"{f.name}: PDF troppo grande, usato solo il testo.")
+                    c.add_text(f.name, _pdf_text(f.data))
+                    c.blocks.extend(preview_images(f, pages=4))
+                    c.notes.append(f"{f.name}: it is large, so I send the model the full text and a few pages. The original stays saved.")
             elif f.ext == ".pptx":
                 c.add_text(f.name, _pptx_text(f.data))
             elif f.ext == ".docx":
@@ -131,9 +143,9 @@ def extract(files: list[Upload]) -> Content:
             elif f.ext in TEXT_EXT or f.mime.startswith("text/"):
                 c.add_text(f.name, f.data.decode("utf-8", "ignore"))
             else:
-                c.notes.append(f"{f.name}: formato non supportato, ignorato.")
+                c.notes.append(f"{f.name}: unsupported format, skipped.")
         except Exception as e:  # un file rovinato non deve bloccare gli altri
-            c.notes.append(f"{f.name}: impossibile leggerlo ({e.__class__.__name__}).")
+            c.notes.append(f"{f.name}: could not read it ({e.__class__.__name__}).")
     return c
 
 

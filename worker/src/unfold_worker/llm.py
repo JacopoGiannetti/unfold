@@ -11,10 +11,10 @@ from pathlib import Path
 
 import anthropic
 from dotenv import load_dotenv
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from . import prompts, usage
-from .spec import Options, Story, Theme
+from . import data, prompts, scene_prompt, usage
+from .spec import MotionPlan, Options, ReviewPatch, Story, Theme, apply_patch, story_json
 
 FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -25,6 +25,11 @@ _client_key: str | None = None
 
 def model() -> str:
     return os.environ.get("UNFOLD_MODEL") or "claude-opus-5-5"
+
+
+def fast_model() -> str:
+    """Modello per i passi che non decidono la qualità visiva (tema dai file del brand)."""
+    return os.environ.get("UNFOLD_MODEL_FAST") or "claude-sonnet-5-5"
 
 
 def client() -> anthropic.Anthropic:
@@ -42,41 +47,82 @@ class ModelError(RuntimeError):
     pass
 
 
-def _call(system, messages: list[dict], effort: str, max_tokens: int = 64000):
+class Edit(BaseModel):
+    """Risposta a una modifica chiesta in chat: nota per l'utente, tema e storia completi."""
+
+    model_config = ConfigDict(extra="ignore")
+    note: str
+    theme: Theme
+    story: Story
+
+
+def _call(system, messages: list[dict], effort: str, max_tokens: int = 64000, model_id: str | None = None):
+    client()  # ricarica il .env prima del controllo
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise ModelError("The Anthropic API key is missing. Set ANTHROPIC_API_KEY in the worker .env file.")
     try:
-        return _stream(system, messages, effort, max_tokens)
-    except TypeError as e:  # nessuna credenziale configurata
-        if "authentication" not in str(e):
-            raise
-        raise ModelError("Chiave API di Anthropic mancante: imposta ANTHROPIC_API_KEY nel file .env del worker.") from e
+        return _stream(system, messages, effort, max_tokens, model_id)
+    except ModelError:
+        raise
+    except TypeError as e:
+        if "authentication" in str(e).lower() or "api_key" in str(e).lower():
+            raise ModelError("The Anthropic API key is missing. Set ANTHROPIC_API_KEY in the worker .env file.") from e
+        raise ModelError("The model call did not start. Check UNFOLD_MODEL and the anthropic package version.") from e
     except anthropic.AuthenticationError as e:
-        raise ModelError("Chiave API di Anthropic mancante o non valida (ANTHROPIC_API_KEY).") from e
+        raise ModelError("The Anthropic API key is missing or not valid (ANTHROPIC_API_KEY).") from e
     except anthropic.RateLimitError as e:
-        raise ModelError("Limite di richieste raggiunto: riprova tra qualche minuto.") from e
+        raise ModelError("Rate limit reached. Try again in a few minutes.") from e
     except anthropic.APIConnectionError as e:
-        raise ModelError("Impossibile contattare l'API di Anthropic.") from e
+        raise ModelError("Could not reach the Anthropic API.") from e
+    except anthropic.APIStatusError as e:
+        raise ModelError(_api_message(e)) from e
 
 
-def _stream(system, messages: list[dict], effort: str, max_tokens: int):
+def _api_message(err: anthropic.APIStatusError) -> str:
+    status = getattr(err, "status_code", None)
+    raw = getattr(err, "message", None) or str(err)
+    raw = re.sub(r"sk-ant-[A-Za-z0-9_-]+", "…", raw)
+    raw = " ".join(raw.split())[:280]
+    if status == 404:
+        return f"Model not found ({model()}). Check UNFOLD_MODEL in the worker .env file."
+    if status == 400 and raw:
+        return raw
+    if raw and status:
+        return f"The Anthropic API returned {status}. {raw}"
+    return "The Anthropic API returned an error."
+
+
+def _stream(system, messages: list[dict], effort: str, max_tokens: int, model_id: str | None = None):
     c = client()
-    with c.beta.messages.stream(
-        model=model(),
-        max_tokens=max_tokens,
-        system=system,
-        messages=messages,
-        thinking={"type": "adaptive"},
-        output_config={"effort": effort},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    ) as stream:
+    kwargs = {
+        "model": model_id or model(),
+        "max_tokens": max_tokens,
+        "system": system,
+        "messages": messages,
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": effort},
+        "betas": ["server-side-fallback-2026-07-01"],
+        "fallbacks": "default",
+    }
+    # parametri recenti: se questa versione del client non li accetta, li togliamo e riproviamo
+    while True:
+        try:
+            stream_cm = c.beta.messages.stream(**kwargs)
+            break
+        except TypeError as e:
+            dropped = next((k for k in ("fallbacks", "betas", "output_config", "thinking") if k in kwargs and k in str(e)), None)
+            if dropped is None:
+                raise
+            kwargs.pop(dropped)
+    with stream_cm as stream:
         msg = stream.get_final_message()
     meter = usage.current.get()
     if meter:
         meter.record(msg)   # conteggiato anche se la risposta viene poi scartata
     if msg.stop_reason == "refusal":
-        raise ModelError("Il modello ha rifiutato la richiesta per questo contenuto.")
+        raise ModelError("The model declined the request for this content.")
     if msg.stop_reason == "max_tokens":
-        raise ModelError("Risposta troncata: il documento è troppo lungo per una sola dashboard.")
+        raise ModelError("The response was cut off. The document is too long to fit in one go.")
     return msg
 
 
@@ -91,27 +137,33 @@ def _parse(text: str) -> dict:
 
 
 def _ask_json(system, messages: list[dict], model: type[BaseModel], effort: str,
-              on_retry: Callable[[str], None] | None = None, attempts: int = 3) -> tuple[BaseModel, list[dict]]:
-    """Chiede un JSON conforme a `model`; se non valida, rimanda gli errori (conversazione solo in append)."""
+              on_retry: Callable[[str], None] | None = None, attempts: int = 3,
+              prepare: Callable[[dict], dict] | None = None, model_id: str | None = None) -> tuple[BaseModel, list[dict]]:
+    """Chiede un JSON conforme a `model`; se non valida, rimanda gli errori (conversazione solo in append).
+
+    `prepare` trasforma il JSON prima della validazione (es. sostituisce i riferimenti alle celle):
+    un suo ValueError torna al modello come errore da correggere."""
     msgs = list(messages)
     last = ""
     for i in range(attempts):
-        msg = _call(system, msgs, effort)
+        msg = _call(system, msgs, effort, model_id=model_id)
         text = _text(msg)
         try:
-            return model.model_validate(_parse(text)), msgs + [{"role": "assistant", "content": msg.content}]
+            raw = _parse(text)
+            return model.model_validate(prepare(raw) if prepare else raw), msgs + [{"role": "assistant", "content": msg.content}]
         except (json.JSONDecodeError, ValidationError, ValueError) as e:
             last = str(e)[:4000]
             if on_retry:
-                on_retry(f"Correzione automatica dello storyboard ({i + 1}/{attempts - 1})")
+                on_retry(f"Fixing the storyboard automatically ({i + 1}/{attempts - 1})")
             msgs = msgs + [
                 {"role": "assistant", "content": msg.content},
                 {"role": "user", "content": "The JSON is not valid against the schema. Fix these errors and reply with the complete corrected JSON only:\n" + last},
             ]
-    raise ModelError("Impossibile ottenere uno storyboard valido: " + last[:300])
+    raise ModelError("Could not get a valid storyboard: " + last[:300])
 
 
-def design_theme(brand_summary: str, brand_images: list[dict], ref_images: list[tuple[str, dict]], options: Options) -> Theme:
+def design_theme(brand_summary: str, brand_images: list[dict], ref_images: list[tuple[str, dict]], options: Options,
+                 fast: bool = False) -> Theme:
     content: list[dict] = [{"type": "text", "text": "Brand hints:\n" + brand_summary}]
     for img in brand_images:
         content += [{"type": "text", "text": "Brand asset (logo or template page):"}, img]
@@ -121,45 +173,185 @@ def design_theme(brand_summary: str, brand_images: list[dict], ref_images: list[
     if options.instructions:
         req += f"\nUser notes: {options.instructions}"
     content.append({"type": "text", "text": req + "\nReturn the Theme JSON."})
-    theme, _ = _ask_json(prompts.DESIGN_SYSTEM, [{"role": "user", "content": content}], Theme, effort="medium")
+    theme, _ = _ask_json(prompts.DESIGN_SYSTEM, [{"role": "user", "content": content}], Theme,
+                         effort="low" if fast else "medium", model_id=fast_model() if fast else None)
     if options.mode in ("light", "dark"):
         theme.mode = options.mode
     return theme
 
 
+def _binder(workbook: data.Workbook | None, lang_of: Callable[[dict], str], keep: dict, key: str | None = None):
+    """Per i report: tiene da parte lo storyboard con i riferimenti e restituisce quello con i valori."""
+    def prepare(raw: dict) -> dict:
+        story = raw[key] if key else raw
+        if not workbook or not data.has_refs(story):
+            keep["template"] = None
+            return raw
+        keep["template"] = story
+        solved = data.resolve(story, workbook, lang_of(story))
+        return {**raw, key: solved} if key else solved
+    return prepare
+
+
+DENSITY = {
+    "minimal": "minimal — one idea per section, very few words, only the numbers that matter",
+    "balanced": "balanced",
+    "detailed": "detailed — more breakdowns, tables and secondary numbers where the source has them",
+}
+
+
 def storyboard(content_blocks: list[dict], theme: Theme, options: Options,
-               on_retry: Callable[[str], None] | None = None) -> tuple[Story, list[dict]]:
+               on_retry: Callable[[str], None] | None = None,
+               workbook: data.Workbook | None = None) -> tuple[Story, dict | None]:
+    """Scrive lo storyboard. Per un report con fogli dati restituisce anche lo storyboard con i riferimenti."""
+    report = options.product == "report"
     brief = [
         f"Audience: {options.audience}",
         f"Length: {options.length}",
+        f"Density: {DENSITY[options.density]}",
         f"Language: {'same as the source' if options.language == 'auto' else options.language}",
-        f"Illustrations: {'use scenes' if options.illustrations == 'isometric' else 'do NOT use scene or scene_pair blocks, and no hero scene'}",
+        "Scenes and charts: " + {
+            "none": "do NOT use scene, visual or visual_pair blocks, and no hero scene or visual",
+            "charts": "no scene blocks and no hero scene; charts and diagrams chosen from the content",
+        }.get(options.illustrations, "animated scenes and charts chosen from the content, as the guide says (at least 2 scenes, the hero usually a scene)"),
         f"Include sources: {'yes' if options.sources else 'no'}",
         f"Brand name: {theme.brand_name or 'unknown'}",
         f"Visual mood: {theme.style_notes or 'clean, premium'}",
     ]
     if options.instructions:
         brief.append(f"User instructions (follow them): {options.instructions}")
-    user = [{"type": "text", "text": "Source material to turn into a dashboard:"}, *content_blocks,
-            {"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the Story JSON."}]
-    return _ask_json(prompts.story_system(), [{"role": "user", "content": user}], Story, effort="high", on_retry=on_retry)
+    user = [{"type": "text", "text": "Source material to turn into a dashboard:"}, *content_blocks]
+    if workbook:
+        user.append({"type": "text", "text": "Data tables (write references to these cells instead of numbers):\n\n" + data.describe(workbook)})
+    user.append({"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the Story JSON."})
+    keep: dict = {}
+    system = prompts.story_system() + ([{"type": "text", "text": prompts.report_guide(bool(workbook))}] if report else [])
+    story, _ = _ask_json(system, [{"role": "user", "content": user}], Story, effort="high", on_retry=on_retry,
+                         prepare=_binder(workbook, lambda s: str(s.get("lang") or "it"), keep))
+    return story, keep.get("template")
 
 
-def review(story: Story, shots: list[tuple[str, bytes]]) -> Story | None:
-    """Revisione visiva sugli screenshot. Restituisce None se va già bene."""
-    content: list[dict] = [{"type": "text", "text": "Current storyboard:\n```json\n" + story.model_dump_json(by_alias=True, exclude_none=True) + "\n```"}]
+def motion_plan(content_blocks: list[dict], theme: Theme, options: Options) -> MotionPlan:
+    """Unfold Motion: dal testo del processo al brief di una sola scena, con i suoi passi."""
+    brief = [
+        f"Language: {'same as the source' if options.language == 'auto' else options.language}",
+        f"Audience: {options.audience}",
+        f"Visual mood: {theme.style_notes or 'clean, premium'}",
+    ]
+    if options.instructions:
+        brief.append(f"User instructions (follow them): {options.instructions}")
+    user = [{"type": "text", "text": "The process to explain:"}, *content_blocks,
+            {"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the MotionPlan JSON."}]
+    plan, _ = _ask_json(prompts.motion_system(), [{"role": "user", "content": user}], MotionPlan, effort="medium")
+    return plan
+
+
+def apply_edit(story: Story, theme: Theme, instruction: str, template: dict | None = None,
+               workbook: data.Workbook | None = None) -> tuple[Edit, dict | None]:
+    """Modifica tema e storia secondo una richiesta scritta in chat.
+
+    Se la storia ha riferimenti ai fogli il modello lavora su quella versione, così restano legati."""
+    bound = bool(template and workbook)
+    current = json.dumps(template, ensure_ascii=False) if bound else story_json(story)
+    text = (
+        "Current theme:\n```json\n" + theme.model_dump_json() + "\n```\n\n"
+        "Current storyboard:\n```json\n" + current + "\n```\n\n"
+    )
+    if bound:
+        text += "Data tables (numbers are written as references to these cells: keep them as references):\n\n" + data.describe(workbook) + "\n\n"
+    text += "User instruction:\n" + instruction.strip() + "\n\nReturn the Edit JSON."
+    keep: dict = {}
+    system = prompts.edit_system() + ([{"type": "text", "text": prompts.report_guide(True)}] if bound else [])
+    edit, _ = _ask_json(system, [{"role": "user", "content": [{"type": "text", "text": text}]}], Edit, effort="medium",
+                        prepare=_binder(workbook if bound else None, lambda s: str(s.get("lang") or story.lang), keep, key="story"))
+    edit.note = edit.note.strip()[:500] or "I've made the change."
+    return edit, keep.get("template")
+
+
+CODE_FENCE = re.compile(r"```(?:js|javascript)?\s*\n(.*?)```", re.S)
+
+
+def _code(text: str) -> str | None:
+    blocks = CODE_FENCE.findall(text)
+    if blocks:
+        return max(blocks, key=len).strip()
+    return None
+
+
+def scene_code(brief: str, effort: str | None = None) -> tuple[str, list[dict]]:
+    """Il designer delle scene scrive il codice di una scena. Restituisce codice e conversazione."""
+    msgs = [{"role": "user", "content": [{"type": "text", "text": brief}]}]
+    msg = _call(scene_prompt.scene_system(), msgs, effort=effort or os.environ.get("UNFOLD_SCENE_EFFORT", "high"), max_tokens=48000)
+    code = _code(_text(msg))
+    if not code:
+        msgs = msgs + [{"role": "assistant", "content": msg.content},
+                       {"role": "user", "content": "Reply with the scene code inside one ```js fenced block."}]
+        msg = _call(scene_prompt.scene_system(), msgs, effort="medium", max_tokens=48000)
+        code = _code(_text(msg))
+        if not code:
+            raise ModelError("The scene designer did not return any code.")
+    return code, msgs + [{"role": "assistant", "content": [{"type": "text", "text": "```js\n" + code + "\n```"}]}]
+
+
+def scene_refine(convo: list[dict], report: str, image: bytes | None) -> str | None:
+    """Mostra al designer la scena renderizzata; restituisce il codice migliorato o None se va bene."""
+    content: list[dict] = []
+    if image:
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.standard_b64encode(image).decode()}})
+    content.append({"type": "text", "text": scene_prompt.REFINE.format(report=report)})
+    msg = _call(scene_prompt.scene_system(), convo + [{"role": "user", "content": content}], effort="medium", max_tokens=48000)
+    text = _text(msg)
+    code = _code(text)
+    if code is None and text.strip().upper().startswith("OK"):
+        return None
+    return code
+
+
+def _patch_raw(tpl: dict, patch: dict) -> dict:
+    """Come spec.apply_patch, ma sul JSON con i riferimenti alle celle."""
+    out = dict(tpl)
+    if patch.get("hero"):
+        out["hero"] = patch["hero"]
+    fixed = {s["id"]: s for s in patch.get("sections") or [] if isinstance(s, dict) and s.get("id")}
+    gone = set(patch.get("remove") or []) - set(fixed)
+    secs = [fixed.get(s["id"], s) for s in tpl["sections"] if s["id"] not in gone]
+    out["sections"] = secs or tpl["sections"]
+    if patch.get("closing"):
+        out["closing"] = patch["closing"]
+    return out
+
+
+def review(story: Story, shots: list[tuple[str, bytes]], template: dict | None = None,
+           workbook: data.Workbook | None = None) -> tuple[Story, dict | None] | None:
+    """Revisione visiva sugli screenshot. Restituisce None se va già bene, altrimenti storia e (se c'è) versione con i riferimenti."""
+    bound = bool(template and workbook)
+    current = json.dumps(template, ensure_ascii=False) if bound else story_json(story)
+    content: list[dict] = [{"type": "text", "text": "Current storyboard:\n```json\n" + current + "\n```"}]
+    if bound:
+        content.append({"type": "text", "text": "Numbers written as \"=Sheet!A1\" or {=Sheet!A1} are references to the user's data tables: the screenshots show their real values. Keep them as references in anything you return, exactly as written."})
     for sid, jpg in shots:
         content += [{"type": "text", "text": f"Screenshot of section '{sid}':"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.standard_b64encode(jpg).decode()}}]
-    content.append({"type": "text", "text": "Review the rendered page and reply with OK or the corrected JSON."})
+    content.append({"type": "text", "text": "Review the rendered page and reply with OK or the patch JSON."})
     msgs = [{"role": "user", "content": content}]
-    msg = _call(prompts.REVIEW_SYSTEM, msgs, effort="high")
+    msg = _call(prompts.REVIEW_SYSTEM, msgs, effort="medium")
     text = _text(msg)
     if text.strip().upper().startswith("OK") and "{" not in text:
         return None
+    if bound:
+        try:
+            new_tpl = _patch_raw(template, _parse(text))
+            return Story.model_validate(data.resolve(new_tpl, workbook, story.lang)), new_tpl
+        except (json.JSONDecodeError, ValidationError, ValueError, KeyError, TypeError):
+            return None        # una correzione non valida non deve rompere una dashboard già buona
     try:
-        return Story.model_validate(_parse(text))
-    except (json.JSONDecodeError, ValidationError, ValueError):
-        fixed, _ = _ask_json(prompts.REVIEW_SYSTEM, msgs + [{"role": "assistant", "content": msg.content},
-                             {"role": "user", "content": "That JSON was not valid. Reply with the complete corrected Story JSON only."}], Story, effort="medium")
-        return fixed
+        patch = ReviewPatch.model_validate(_parse(text))
+        return apply_patch(story, patch), None
+    except (json.JSONDecodeError, ValidationError, ValueError) as e:
+        patch, _ = _ask_json(prompts.REVIEW_SYSTEM, msgs + [{"role": "assistant", "content": msg.content},
+                             {"role": "user", "content": "That patch was not valid. Fix these errors and reply with the corrected patch JSON only:\n" + str(e)[:4000]}],
+                             ReviewPatch, effort="medium")
+        try:
+            return apply_patch(story, patch), None
+        except ValidationError:
+            return None
