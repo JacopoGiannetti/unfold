@@ -46,6 +46,7 @@ export type Options = {
   preset: string | null;
   kit: string | null;
   density: "minimal" | "balanced" | "detailed";
+  craft: "fast" | "custom";
   audience: "executive" | "technical" | "general";
   length: "short" | "medium" | "full";
   motion: "off" | "subtle" | "full";

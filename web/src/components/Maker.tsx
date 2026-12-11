@@ -9,7 +9,7 @@ import { useQueryParam } from "@/lib/browser";
 import { holdDraft } from "@/lib/draft";
 
 const BASE: Omit<Options, "product" | "preset" | "kit"> = {
-  density: "balanced", audience: "executive", length: "medium", motion: "full", illustrations: "charts",
+  density: "balanced", craft: "fast", audience: "executive", length: "medium", motion: "full", illustrations: "charts",
   language: "auto", mode: "auto", nav: true, sources: true, instructions: "",
 };
 const EMPTY_KIT: KitDraft = { name: "", logo: [], template: [], fonts: [], accent: "#FF4A1C", useAccent: false };
@@ -210,6 +210,7 @@ export default function Maker() {
               <summary>More options</summary>
               <div className="inner">
                 <Segmented label="Who it is for" value={opt.audience} onChange={(v) => set("audience", v)} options={[{ value: "executive", label: "Leadership" }, { value: "technical", label: "Technical team" }, { value: "general", label: "Everyone" }]} />
+                {product === "motion" && <Segmented label="How it is made" value={opt.craft} onChange={(v) => set("craft", v)} options={[{ value: "fast", label: "Fast, in seconds" }, { value: "custom", label: "Drawn from scratch, about 5 min" }]} />}
                 {product === "report" && <Segmented label="Level of detail" value={opt.density} onChange={(v) => set("density", v)} options={[{ value: "minimal", label: "Essential" }, { value: "balanced", label: "Balanced" }, { value: "detailed", label: "Detailed" }]} />}
                 <Segmented label="Background" value={opt.mode} onChange={(v) => set("mode", v)} options={[{ value: "auto", label: "From the style" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
                 <label className="field">

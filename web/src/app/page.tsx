@@ -63,7 +63,7 @@ export default function Home() {
           <div className="wrap">
             <div className="head">
               <h2>Made with Unfold.</h2>
-              <p className="lede">Six results straight out of the product, untouched. Pick one and watch it run.</p>
+              <p className="lede">Eight results straight out of the product, untouched. Pick one and watch it run.</p>
             </div>
             <Examples />
           </div>

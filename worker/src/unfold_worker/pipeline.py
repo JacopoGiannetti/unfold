@@ -11,11 +11,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import blobs, browser, data, kits, llm, presets, scenes, store, usage, video
+from . import blobs, browser, data, kits, llm, presets, scenes, store, templates_scene, usage, video
 from .brand import Brand, collect
 from .extract import Upload, extract, image_block
-from .render import render, render_motion
-from .spec import Hero, Options, SceneBlock, Section, Story, Theme
+from .render import render, render_motion, render_scenes
+from .spec import FastPlan, Hero, Options, Scene, SceneBlock, Section, Story, Theme
 
 DATA = Path(os.environ.get("UNFOLD_DATA", Path(__file__).resolve().parents[2] / "data" / "jobs"))
 REVIEW_ROUNDS = int(os.environ.get("UNFOLD_REVIEW_ROUNDS", "1"))
@@ -264,7 +264,56 @@ def _publish(job: Job, story: Story, theme: Theme, opt: Options, brand: Brand) -
     return html
 
 
+def _fast_story(plan: FastPlan) -> Story:
+    """La storia di un'animazione veloce: la scena porta la specifica e il codice composto da quella."""
+    st = plan.spec.stations
+    brief = (f"Parametric journey scene ({plan.spec.shape}). The {plan.spec.hero.kind} '{plan.spec.hero.label}' travels through "
+             + ", ".join(x.label for x in st) + ". " + " ".join(f"{i + 1}. {x.title}." for i, x in enumerate(plan.steps)))
+    scene = Scene(brief=brief.ljust(80, " "), alt=plan.alt, steps=plan.steps, spec=plan.spec, code=templates_scene.compose(plan.spec))
+    return Story(lang=plan.lang, title=plan.title, hero=Hero(title=plan.title, lead=plan.lead),
+                 sections=[Section(id="scena", nav="Scena", title=plan.title, blocks=[SceneBlock(type="scene", scene=scene)])])
+
+
+def _fast_plan(story: Story) -> FastPlan | None:
+    sc = next(iter(scenes.all_scenes(story)), None)
+    if not sc or not sc.spec:
+        return None
+    return FastPlan(lang=story.lang, title=story.title, lead=story.hero.lead, alt=sc.alt, steps=sc.steps, spec=sc.spec)
+
+
+def _fast_ok(story: Story, theme: Theme) -> bool:
+    """Prova nel browser la scena composta: se non parte si torna alla scrittura su misura."""
+    sc = scenes.all_scenes(story)[0]
+    try:
+        res = browser.check_scenes({"sc": render_scenes([("sc", sc.code, sc.alt)], theme)}, frames=(0.6,), simulate=12).get("sc") or {}
+    except browser.BrowserUnavailable:
+        return True
+    rep = res.get("report") or {}
+    return bool(res.get("ready")) and not res.get("errors") and rep.get("stepsTotal") == len(sc.steps)
+
+
+def _run_motion_fast(job: Job, blocks: list[dict], theme: Theme, opt: Options, brand: Brand) -> bool:
+    job.set("story", "Understanding the process and casting the scene")
+    try:
+        story = _fast_story(llm.motion_fast(blocks, theme, opt))
+    except llm.ModelError as e:
+        if "valid storyboard" not in str(e):
+            raise
+        return False
+    job.set("scenes", "Building the animation")
+    if not _fast_ok(story, theme):
+        return False
+    _save(job, story, 0)
+    job.set("render", "Putting the animation together")
+    _publish(job, story, theme, opt, brand)
+    job.say("assistant", "Your animation is ready. Download it as an MP4 video for PowerPoint, or tell me what to change: a step, a label, the colours.")
+    job.set("done", size=job.result.stat().st_size, title=story.title)
+    return True
+
+
 def _run_motion(job: Job, blocks: list[dict], theme: Theme, opt: Options, brand: Brand) -> None:
+    if opt.craft == "fast" and _run_motion_fast(job, blocks, theme, opt, brand):
+        return
     job.set("story", "Understanding the process and planning the animation")
     plan = llm.motion_plan(blocks, theme, opt)
     story = Story(lang=plan.lang, title=plan.title, hero=Hero(title=plan.title, lead=plan.lead),
@@ -369,6 +418,40 @@ def revise(job: Job, instruction: str) -> None:
     try:
         story, theme, opt, brand = _state(job)
         job.set("story", "Applying your change")
+        plan = _fast_plan(story) if opt.product == "motion" else None
+        if plan:
+            fe = llm.motion_fast_edit(plan, instruction)
+            if not fe.custom:
+                fresh = _fast_story(fe.plan)
+                if fe.accent:
+                    theme.colors = theme.colors.model_copy(update={"accent": fe.accent})
+                if fe.mode:
+                    theme.mode = fe.mode
+                if not _fast_ok(fresh, theme):
+                    raise llm.ModelError("The new animation did not pass the check, so I kept the previous one.")
+                (job.dir / "theme.json").write_text(theme.model_dump_json(indent=2))
+                _save(job, fresh, len(list(job.dir.glob("story.v*.json"))))
+                job.set("render", "Laying it out again")
+                _publish(job, fresh, theme, opt, brand)
+                job.say("assistant", fe.note)
+                job.set("done", size=job.result.stat().st_size, title=fresh.title)
+                return
+            # la richiesta esce dallo schema: la scena si ridisegna su misura, partendo da com'è ora
+            fresh = story.model_copy(deep=True)
+            sc = scenes.all_scenes(fresh)[0]
+            sc.spec, sc.code = None, None
+            sc.brief = ("Redraw this scene as a bespoke one. It is currently a simple journey scene described by this plan:\n"
+                        + plan.model_dump_json(exclude_none=True)[:2600] + "\nKeep its content and steps, and apply this request from the user: " + instruction[:500])
+            job.set("scenes", "Redrawing the animation from scratch")
+            scenes.build(fresh, theme, on_status=lambda m: job.set("scenes", m), **MOTION_BUILD())
+            if not sc.code:
+                raise llm.ModelError("The new animation did not pass the check, so I kept the previous one.")
+            _save(job, fresh, len(list(job.dir.glob("story.v*.json"))))
+            job.set("render", "Laying it out again")
+            _publish(job, fresh, theme, opt, brand)
+            job.say("assistant", "This change needed a scene drawn from scratch, so I redrew the whole animation around your request.")
+            job.set("done", size=job.result.stat().st_size, title=fresh.title)
+            return
         edit, template = llm.apply_edit(story, theme, instruction, template=_template(job), workbook=_load_data(job))
         scenes.carry_code(story, edit.story)
         if any(s.code is None for s in scenes.all_scenes(edit.story)):

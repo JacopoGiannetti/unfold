@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from . import data, prompts, scene_prompt, usage
-from .spec import MotionPlan, Options, ReviewPatch, Story, Theme, apply_patch, story_json
+from .spec import FastEdit, FastPlan, MotionPlan, Options, ReviewPatch, Story, Theme, apply_patch, story_json
 
 FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -247,6 +247,35 @@ def motion_plan(content_blocks: list[dict], theme: Theme, options: Options) -> M
             {"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the MotionPlan JSON."}]
     plan, _ = _ask_json(prompts.motion_system(), [{"role": "user", "content": user}], MotionPlan, effort="medium")
     return plan
+
+
+def motion_model() -> str:
+    """Modello del percorso veloce di Motion: compila una specifica breve, non scrive codice."""
+    return os.environ.get("UNFOLD_MODEL_MOTION") or fast_model()
+
+
+def motion_fast(content_blocks: list[dict], theme: Theme, options: Options) -> FastPlan:
+    """Unfold Motion veloce: dal testo del processo alla specifica di una scena parametrica. Una chiamata."""
+    brief = [
+        f"Language: {'same as the source' if options.language == 'auto' else options.language}",
+        f"Audience: {options.audience}",
+    ]
+    if options.instructions:
+        brief.append(f"User instructions (follow them): {options.instructions}")
+    user = [{"type": "text", "text": "The process to explain:"}, *content_blocks,
+            {"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the FastPlan JSON."}]
+    plan, _ = _ask_json(prompts.motion_fast_system(FastPlan), [{"role": "user", "content": user}], FastPlan,
+                        effort=os.environ.get("UNFOLD_MOTION_FAST_EFFORT", "low"), model_id=motion_model())
+    return plan
+
+
+def motion_fast_edit(plan: FastPlan, instruction: str) -> FastEdit:
+    """Modifica chiesta in chat a un'animazione veloce: cambia la specifica, non riscrive codice."""
+    user = [{"type": "text", "text": "The current plan of the animation:\n```json\n" + plan.model_dump_json(exclude_none=True) + "\n```\n\n"
+             "The user asks for this change:\n" + instruction + "\n\nApply it, keep everything else as it is, and write the FastEdit JSON."}]
+    edit, _ = _ask_json(prompts.motion_fast_system(FastEdit), [{"role": "user", "content": user}], FastEdit,
+                        effort=os.environ.get("UNFOLD_MOTION_FAST_EFFORT", "low"), model_id=motion_model())
+    return edit
 
 
 def apply_edit(story: Story, theme: Theme, instruction: str, template: dict | None = None,

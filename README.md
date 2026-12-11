@@ -20,13 +20,14 @@ DESIGN.md  regole di design del sito e dell'app: da leggere prima di toccare l'i
 Percorsi di un lavoro (`worker/src/unfold_worker/pipeline.py`):
 
 - Stile: brand kit salvato o preset (nessuna chiamata) → solo se si caricano riferimenti o file di brand senza kit, una chiamata breve.
-- Motion: regia della scena (1 chiamata) → codice della scena (1 chiamata) → prova nel browser → revisione a schermo (1 chiamata) → pagina. Il video si registra a richiesta, fotogramma per fotogramma (`video.py`).
+- Motion veloce (predefinito, `craft: fast`): una sola chiamata breve compila una specifica (`MotionSpec`: forma, protagonista, stazioni, un evento per passo) e il codice della scena è già scritto (`scene_templates/journey.js`, composto da `templates_scene.py`). Misurato l'11 dic 2026 dal sito locale: 8 s e 0,01 $ per animazione, modifiche in chat 8–12 s. Se la specifica non valida o la scena non parte, si passa da solo al percorso su misura.
+- Motion su misura (`craft: custom`): regia della scena (1 chiamata) → codice della scena (1 chiamata) → prova nel browser → revisione a schermo (1 chiamata) → pagina. Circa 5 minuti e 0,6 $. Il video si registra a richiesta, fotogramma per fotogramma (`video.py`).
 - Reports: storyboard con riferimenti alle celle (1 chiamata) → valori letti dai fogli (`data.py`) → pagina, visibile subito → revisione visiva (1 chiamata).
 
 Moduli nuovi del worker: `presets.py` (stili pronti), `kits.py` (brand kit), `data.py` (fogli e riferimenti `=Foglio!A1`), `video.py` (MP4).
 
 Variabili utili: `UNFOLD_MODEL`, `UNFOLD_MODEL_FAST` (tema dai file di brand), `UNFOLD_REVIEW_ROUNDS` (revisione dei report, 1 se non impostata),
-`UNFOLD_MOTION_EFFORT` e `UNFOLD_MOTION_REFINE` (Motion), `UNFOLD_BROWSER_CHANNEL=chrome` per usare il Chrome installato al posto del Chromium di Playwright.
+`UNFOLD_MOTION_EFFORT` e `UNFOLD_MOTION_REFINE` (Motion su misura), `UNFOLD_MODEL_MOTION` e `UNFOLD_MOTION_FAST_EFFORT` (Motion veloce: predefiniti il modello veloce e `low`), `UNFOLD_BROWSER_CHANNEL=chrome` per usare il Chrome installato al posto del Chromium di Playwright.
 
 ## Avvio in locale
 

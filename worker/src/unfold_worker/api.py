@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import BaseModel
 
-from . import data, kits, presets, store
+from . import data, kits, presets, store, templates_scene
 from .extract import Upload
 from .pipeline import Job, JobInput, export_video, refresh, revise, run, video_status
 from .render import render, render_motion
@@ -772,7 +772,11 @@ PRESET_DEMO = {"editorial": "onboarding", "technical": "invoice", "vivid": "rest
 def _demo_motion(name: str | None = None) -> Story:
     f = DEMOS / f"{name}.json" if name and re.fullmatch(r"[a-z0-9-]{1,40}", name) else None
     if f and f.exists():
-        return Story.model_validate_json(f.read_text(encoding="utf-8"))
+        story = Story.model_validate_json(f.read_text(encoding="utf-8"))
+        for b in story.sections[0].blocks:
+            if b.type == "scene" and b.scene.spec:      # scene parametriche: sempre con lo schema attuale
+                b.scene.code = templates_scene.compose(b.scene.spec)
+        return story
     return _triage_demo()
 
 

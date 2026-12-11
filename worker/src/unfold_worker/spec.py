@@ -389,6 +389,88 @@ class SceneStep(Strict):
     text: str | None = Field(None, description="≤ 20 words")
 
 
+# ---------------------------------------------------------------- scene parametriche (Motion veloce)
+Tone = Literal["accent", "ok", "warn", "bad"]
+Place = Literal["desk", "counter", "kitchen", "table", "monitor", "servers", "shelves", "archive", "bed", "pallets", "crates",
+                "tank", "bins", "vault", "street", "park", "sign",
+                "house", "office", "hospital", "school", "factory", "warehouse", "shop", "townhall", "tower", "barn",
+                "truck", "van", "car", "bus", "ambulance", "forklift", "tractor"]
+SceneIcon = Literal["check", "cross", "plus", "warn", "clock", "euro", "phone", "mail", "chip", "leaf", "heart", "home", "user",
+                    "star", "lock", "bolt", "doc", "cart", "pin", "search", "signal", "truck", "eye", "gear", "flag", "bell"]
+
+
+class SpecActor(Strict):
+    role: Literal["doctor", "nurse", "operator"] | None = Field(None, description="Uniform, only when it applies")
+    pose: Literal["stand", "laptop", "point", "clipboard", "phone", "carry", "wave"] = "stand"
+    hat: Literal["helmet", "cap", "nurse"] | None = None
+    count: int = Field(1, ge=1, le=3, description="How many people work here")
+
+
+class SpecStation(Strict):
+    label: str = Field(max_length=18, description="Name of the place or phase, 1-2 words, written on the floor")
+    place: Place = Field(description="What stands here: the real place or object of this phase")
+    sign: str | None = Field(None, max_length=14, description="Text on the building or signboard, only if it adds meaning")
+    actor: SpecActor | None = Field(None, description="Who works at this station. Leave out if nobody does")
+
+
+class SpecHero(Strict):
+    kind: Literal["person", "document", "parcel", "crate", "coins", "data", "message",
+                  "truck", "van", "car", "bus", "ambulance", "bike", "forklift", "tractor"] = Field(
+        description="What travels through the process: the thing the eye follows")
+    label: str = Field(max_length=18, description="What it is called at the start, 1-2 words: 'Order', 'Patient', 'Invoice'")
+    pose: Literal["stand", "carry", "phone", "clipboard"] | None = Field(None, description="Only for kind=person")
+    role: Literal["doctor", "nurse", "operator"] | None = None
+    hat: Literal["helmet", "cap", "nurse"] | None = None
+
+
+class SpecMark(Strict):
+    text: str = Field(max_length=20, description="A label that appears above the station and stays: 'Approved', 'In stock'")
+    tone: Tone = "accent"
+    icon: SceneIcon | None = None
+
+
+class SpecCounter(Strict):
+    value: float = Field(description="A number that is in the source. The counter ticks up to it")
+    label: str = Field(max_length=22, description="What the number measures")
+    prefix: str | None = Field(None, max_length=3)
+    suffix: str | None = Field(None, max_length=8)
+    tone: Tone = "accent"
+    icon: SceneIcon | None = None
+
+
+class SpecBeat(Strict):
+    at: int = Field(ge=0, le=5, description="Index of the station where this step happens")
+    status: str | None = Field(None, max_length=18, description=(
+        "New state of the protagonist after this step, written on the label it carries: 'Checked', 'Severity 1', 'Paid'"))
+    tone: Tone | None = Field(None, description="Colour the protagonist takes with the new status")
+    mark: SpecMark | None = None
+    counter: SpecCounter | None = None
+    timer: str | None = Field(None, max_length=14, description="A time limit or wait shown as a filling bar: '5 min', '2 days'")
+    say: str | None = Field(None, max_length=24, description="What the person at the station says, 1-3 words")
+    branch: str | None = Field(None, max_length=18, description=(
+        "A decision: the name of the side outcome where the other cases go ('Rejected', 'Team ticket'). "
+        "A grey copy leaves the path there while the protagonist goes on"))
+
+
+class MotionSpec(Strict):
+    """A process as a journey: one protagonist moves through 3-6 stations, one step at a time."""
+
+    shape: Literal["line", "loop", "hub"] = Field(description=(
+        "line: a sequence with a start and an end. loop: a cycle that comes back to the start. "
+        "hub: one centre (station 0) that sends work out to the others and gets it back"))
+    hero: SpecHero
+    stations: list[SpecStation] = Field(min_length=3, max_length=6)
+    beats: list[SpecBeat] = Field(min_length=3, max_length=6, description="One per step, same order and same count as the steps")
+    center: str | None = Field(None, max_length=16, description="Only for loop: a word written in the middle of the cycle")
+
+    @model_validator(mode="after")
+    def _within(self):
+        for b in self.beats:
+            if b.at >= len(self.stations):
+                raise ValueError(f"beat.at={b.at} but there are only {len(self.stations)} stations (0-based)")
+        return self
+
+
 class Scene(Strict):
     """An animated isometric illustration designed for this content. The scene designer writes its code from the brief."""
     brief: str = Field(min_length=80, max_length=3500, description=(
@@ -399,6 +481,7 @@ class Scene(Strict):
     steps: list[SceneStep] = Field(default_factory=list, max_length=6, description=(
         "Narrative beats shown as cards under the scene and lit in sync with the animation. 0 or 3-5."))
     code: str | None = Field(None, max_length=80000, description="Leave out: written later by the scene designer")
+    spec: MotionSpec | None = Field(None, description="Leave out: set only by the fast Motion path")
 
 
 # ---------------------------------------------------------------- blocchi di contenuto
@@ -647,6 +730,35 @@ class MotionPlan(Strict):
     scene: Scene
 
 
+class FastPlan(Strict):
+    """Unfold Motion, fast path: the process as a parametric journey scene. No code is written."""
+
+    lang: str = Field("en", description="Language of every label, e.g. 'it', 'en'")
+    title: str = Field(description="What the animation explains, ≤ 8 words, a statement")
+    lead: str | None = Field(None, description="One sentence of context, ≤ 25 words")
+    alt: str = Field(description="One sentence: what the animation shows (accessibility)")
+    steps: list[SceneStep] = Field(min_length=3, max_length=6, description="The beats, in order. Shown as captions in sync")
+    spec: MotionSpec
+
+    @model_validator(mode="after")
+    def _paired(self):
+        if len(self.steps) != len(self.spec.beats):
+            raise ValueError(f"{len(self.steps)} steps but {len(self.spec.beats)} beats: there must be exactly one beat per step")
+        return self
+
+
+class FastEdit(Strict):
+    """A change to a fast Motion animation, asked in chat."""
+
+    note: str = Field(description="One short sentence to the user saying what changed, in the user's language")
+    plan: FastPlan = Field(description="The complete plan after the change")
+    accent: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$", description="New accent colour, only if the user asks for a colour change")
+    mode: Literal["light", "dark"] | None = Field(None, description="Only if the user asks for a light or dark background")
+    custom: bool = Field(False, description=(
+        "true only if the request cannot be met with stations, protagonist and step events: "
+        "the scene is then redrawn from scratch, which takes minutes"))
+
+
 class ReviewPatch(Strict):
     """Correzioni della revisione visiva: solo le parti che cambiano, non l'intera storia."""
 
@@ -690,6 +802,7 @@ class Options(BaseModel):
     preset: str | None = Field(None, description="Stile pronto (vedi presets.py); ignorato se c'è un brand kit")
     kit: str | None = Field(None, description="Id del brand kit salvato dall'utente")
     density: Literal["minimal", "balanced", "detailed"] = "balanced"
+    craft: Literal["fast", "custom"] = Field("fast", description="Motion: fast = scena parametrica (secondi); custom = scena scritta su misura (minuti)")
     audience: Literal["executive", "technical", "general"] = "executive"
     length: Literal["short", "medium", "full"] = "medium"
     motion: Literal["off", "subtle", "full"] = "full"
