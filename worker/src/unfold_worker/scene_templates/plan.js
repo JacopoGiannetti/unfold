@@ -22,6 +22,26 @@ function ports(a, b) {
   if (ox > 30 && oy <= 0) { const x = Math.max(a.x0, b.x0) + ox / 2; return a.y1 <= b.y0 ? [[x, a.y1], [x, b.y0]] : [[x, a.y0], [x, b.y1]]; }
   return [[b.cx > a.cx ? a.x1 : a.x0, a.cy], [b.cx, a.cy], [b.cx, b.cy > a.cy ? b.y0 : b.y1]];
 }
+// percorso tra due punti di zone diverse: si esce dal lato aperto (davanti o a destra), si cammina nei corridoi
+// tra le zone ad angolo retto, e si entra dal lato aperto. Tra le alternative vince quella che non attraversa niente.
+const RECTS = ZL.map(z => ZB[z.id]);
+const hits = (p, q) => RECTS.filter(b => Math.max(p[0], q[0]) > b.x0 + 3 && Math.min(p[0], q[0]) < b.x1 - 3 && Math.max(p[1], q[1]) > b.y0 + 3 && Math.min(p[1], q[1]) < b.y1 - 3).length;
+function way(pa, a, pb, b) {
+  if (a === b) return [pa, pb];
+  const gates = (z, p) => [[p[0], z.y1 + 26], [z.x1 + 26, p[1]]];
+  let best = null;
+  gates(a, pa).forEach(ea => gates(b, pb).forEach(eb => {
+    const straight = Math.abs(ea[0] - eb[0]) < 3 || Math.abs(ea[1] - eb[1]) < 3;
+    (straight ? [null] : [[eb[0], ea[1]], [ea[0], eb[1]]]).forEach(m => {
+      const pts = [ea].concat(m ? [m] : [], [eb]); let cost = 0, len = 0;
+      for (let i = 0; i < pts.length - 1; i++) { cost += hits(pts[i], pts[i + 1]); len += Math.abs(pts[i][0] - pts[i + 1][0]) + Math.abs(pts[i][1] - pts[i + 1][1]); }
+      len += Math.hypot(pa[0] - ea[0], pa[1] - ea[1]) + Math.hypot(pb[0] - eb[0], pb[1] - eb[1]);
+      const score = cost * 5000 + len + pts.length * 20;
+      if (!best || score < best.score) best = { score, pts };
+    });
+  }));
+  return [pa].concat(best.pts, [pb]);
+}
 const STREAM = {
   crates: g => U.box(g, -7, -7, 0, 14, 14, 11, "wood"), docs: g => U.box(g, -6, -1, 6, 12, 2, 15, "paper"),
   cars: g => { U.box(g, -11, -6, 2, 22, 12, 7, "strong"); U.box(g, -5, -5, 9, 11, 10, 5, "soft"); }, dots: g => U.cyl(g, 0, 0, 5, 4, 4, "strong"),
@@ -93,14 +113,14 @@ STEPS.forEach((st, i) => {
     const mv = a.who ? MV[a.who] : null, zb = a.at ? ZB[a.at] : null;
     if (a.do === "move" && mv && ZB[a.to]) {
       const to = ZB[a.to], target = spot(to, a.x, a.y, mv.k);
-      e.route = U.route([mv.pos].concat(mv.zone === to ? [] : ports(mv.zone, to), [target])); e.mv = mv;
+      e.route = U.route(way(mv.pos, mv.zone, target, to)); e.mv = mv;
       zs.add(mv.zone.z.id); zs.add(to.z.id); mv.zone = to; mv.pos = target; mv.moves.push(e);
       len = U.clamp(e.route.L / 170, 1.2, 3.4);
     } else if (a.do === "state" && mv) { e.mv = mv; e.pos = mv.pos; zs.add(mv.zone.z.id); }
     else if ((a.do === "appear" || a.do === "leave") && mv) { e.mv = mv; zs.add(mv.zone.z.id); }
     else if (a.do === "split" && mv && ZB[a.to]) {
-      const to = ZB[a.to], target = spot(to, a.x, a.y, mv.k + 1); e.mv = mv; len = 1.7;
-      e.route = U.route([mv.pos].concat(mv.zone === to ? [] : ports(mv.zone, to), [target])); zs.add(to.z.id);
+      const to = ZB[a.to], target = zpt(to, to.z.w - 1, Math.min(1.6, to.z.h - 1)); e.mv = mv; len = 1.7;
+      e.route = U.route(way(mv.pos, mv.zone, target, to)); zs.add(to.z.id);
       e.twin = U.ent(0, 0, 0, q => { U.box(q, -12, -2, 0, 24, 4, 30, "grey"); [20, 13].forEach(zz => U.box(q, -8, 2.1, zz, 16, 0.5, 3, "paper")); }, { bias: 20 }).hide();
       if (a.label) e.lbl = U.label(target[0], target[1], 34, a.label, { bg: c.muted, size: 13, up: 16 }).hide();
     } else if (zb) {
@@ -124,6 +144,24 @@ STEPS.forEach((st, i) => {
   });
   durs.push(Math.max(3.4, end + 1.1)); touched.push(zs);
 });
+// ---------- il percorso: si disegna solo dove qualcosa passa davvero, e quello del protagonista resta tracciato
+const MAIN = MOVERS[0] ? MV[MOVERS[0].id] : null, BELT = PL.travel === "belt";
+if (PL.trail) {
+  const seen = {};
+  ACTS.forEach(e => { if (e.kind !== "move" || !e.route || e.route.L < 8) return;
+    const pts = e.route.points, key = pts.map(q => Math.round(q[0]) + "," + Math.round(q[1])).join(">");
+    if (!seen[key]) { seen[key] = 1;
+      if (islands) for (let j = 0; j < pts.length - 1; j++) { const p = pts[j], q = pts[j + 1]; U.plate(Math.min(p[0], q[0]) - 16, Math.min(p[1], q[1]) - 16, Math.abs(p[0] - q[0]) + 32, Math.abs(p[1] - q[1]) + 32, { h: 10, pal: "grey" }); }
+      if (PL.travel === "road") U.road(pts, { w: 30 });
+      else if (BELT) for (let j = 0; j < pts.length - 1; j++) U.belt(pts[j], pts[j + 1], {});
+    }
+    if (e.mv === MAIN && !BELT) { e.hot = U.path(pts, { color: PL.travel === "road" ? "#FFFFFF" : c.accent, width: 4, dash: "none", still: true, arrow: true, opacity: 0.9 }).parentNode; e.hot.style.display = "none"; }
+  });
+  // le zone si numerano nell'ordine in cui il protagonista le incontra
+  if (MAIN) { const order = [ZB[MAIN.m.at] || ZB[ZL[0].id]]; MAIN.moves.forEach(e => { const b = ZB[e.a.to]; if (b && !order.includes(b)) order.push(b); });
+    if (order.length > 1) order.forEach((b, n) => { b.num = U.tag(b.x0 - 6, b.y0 - 6, 0, String(n + 1), { bg: c.deep, size: 15 }); if (!b.shown) b.num.hide(); }); }
+}
+
 ACTS.forEach(e => { if (!e.timerAt) return; const b = e.timerAt, p = anchor(b);      // i tempi stanno in cima alla colonna della zona
   e.meter = U.meter(p[0], p[1], b.top + 6, { w: 66, color: c.warn }).hide(); e.el = U.tag(p[0], p[1], b.top + 28, e.a.text || "", { bg: c.warn, icon: "clock", size: 13 }).hide(); });
 
@@ -154,7 +192,7 @@ const CAMS = STEPS.map((st, i) => {
 });
 // le etichette crescono meno della scena quando ci si avvicina, così non si coprono a vicenda
 const SKY = [];
-MOVERS.forEach(m => SKY.push(MV[m.id].lbl));
+MOVERS.forEach(m => SKY.push(MV[m.id].lbl)); ZL.forEach(z => { if (ZB[z.id].num) SKY.push(ZB[z.id].num); });
 ACTS.forEach(e => { [e.el, e.lbl, e.meter].concat(e.els || []).forEach(x => { if (x && x.layer === U.sky) SKY.push(x); }); });
 let camK = 0;
 const setCam = cam => { const t = `translate(${U.r1(cam.x)},${U.r1(cam.y)}) scale(${Math.round(cam.k * 1000) / 1000})`; [U.floor, U.world, U.sky].forEach(l => l.setAttribute("transform", t));
@@ -180,7 +218,7 @@ U.steps(durs.length ? durs : [4], (i, u) => {
     if (e.kind === "chart" && p >= 0.5) modes[e.a.at] = e.a.mode;
     if (e.kind === "reveal" && p > 0) shown[e.a.at] = p; });
   ZL.forEach(z => { const b = ZB[z.id], act = touched[i].has(z.id), vis = b.shown || shown[z.id] > 0;
-    if (!b.shown) { b.floors.forEach(f => { f.style.display = vis ? "" : "none"; }); b.ents.forEach(en => en.show(vis)); }
+    if (!b.shown) { b.floors.forEach(f => { f.style.display = vis ? "" : "none"; }); b.ents.forEach(en => en.show(vis)); if (b.num) b.num.show(vis); }
     b.hl.g.style.display = act && vis ? "" : "none";
     const tn = tints[z.id]; b.tint.g.style.display = tn && vis ? "" : "none"; if (tn) { b.tint.poly.setAttribute("fill", col(tn)); b.tint.poly.setAttribute("fill-opacity", 0.2); }
     const a = (shown[z.id] != null ? shown[z.id] : 1) * (dimOthers && !act ? 0.55 : 1); b.ents.forEach(en => en.fade(a)); b.people.forEach(p2 => p2.glow(act));
@@ -194,7 +232,7 @@ U.steps(durs.length ? durs : [4], (i, u) => {
     let pos = mv.start, mvg = null, k = 1;
     mv.moves.forEach(e => { if (!past(e.i, e.t0)) return; k = prog(e); mvg = e; pos = e.route.at(e.route.L * U.ease.inOut(k)); });
     const moving = mvg && k > 0 && k < 1, fl = floorKind(st.kind), key = st.kind + "/" + st.tone;
-    const hz = fl ? 0 : 28 + (moving ? Math.sin(Math.PI * k) * 22 : 0);
+    const hz = fl ? 0 : BELT && moving ? 17 : 28 + (moving && !BELT ? Math.sin(Math.PI * k) * 22 : 0);
     Object.keys(mv.looks).forEach(q => { const h = mv.looks[q], show = on && q === key; h.show(show); if (!show) return;
       if (fl && mvg) { U.follow(h, mvg.route, mvg.route.L * U.ease.inOut(k)); if (st.kind === "person") h.walk(moving); } else h.at(pos[0], pos[1], hz); });
     mv.lbl.at(pos[0], pos[1], hz + (st.kind === "person" ? 62 : fl ? 46 : 50)).set(st.text).style({ bg: col(st.tone) }).show(on);
@@ -202,7 +240,8 @@ U.steps(durs.length ? durs : [4], (i, u) => {
 
   // azioni
   ACTS.forEach((e, n) => {
-    const p = prog(e), a = e.a, nowOn = e.i === i && p > 0 && p < 1, inStep = e.i === i && p > 0;
+    const p = prog(e), a = e.a; if (e.hot) e.hot.style.display = p > 0 ? "" : "none";
+    const nowOn = e.i === i && p > 0 && p < 1, inStep = e.i === i && p > 0;
     if (e.kind === "state" && e.i === i && p >= 0.4 && e.mv) once("s" + n, () => U.fx.burst(e.pos[0], e.pos[1], 60, { color: col(a.tone), size: 1.3 }));
     if (e.kind === "mark" && e.el) { const on = p >= 0.3; if (on && e.el.hidden && e.i === i) U.fx.burst(e.el.x, e.el.y, e.el.z + 28, { color: col(a.tone) }); e.el.show(on); }
     if (e.kind === "counter" && e.el) { e.el.show(p > 0); const v = (a.value || 0) * U.ease.out(p); e.el.set((a.value || 0) % 1 ? Math.round(v * 10) / 10 : Math.round(v), true); }

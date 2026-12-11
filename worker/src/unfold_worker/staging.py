@@ -38,5 +38,5 @@ def build(content_blocks: list[dict], options: Options, on_status: Callable[[str
     for z, d in zip(layout.zones, results[1:]):
         d = d if isinstance(d, Dressing) else Dressing()      # una zona non arredata resta vuota, non ferma tutto
         zones.append(PlanZone(**z.model_dump(), objects=d.objects, people=d.people))
-    plan = ScenePlan(ground=layout.ground, zones=zones, links=layout.links, movers=layout.movers, steps=choreo.steps, camera=choreo.camera)
+    plan = ScenePlan(ground=layout.ground, zones=zones, movers=layout.movers, steps=choreo.steps, camera=choreo.camera, trail=True, travel=layout.travel)
     return MotionDoc(lang=layout.lang, title=layout.title, lead=layout.lead, alt=layout.alt, steps=layout.steps, plan=templates_scene.tidy(plan))

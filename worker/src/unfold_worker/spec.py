@@ -640,6 +640,8 @@ class ScenePlan(Strict):
     steps: list[PlanStep] = Field(min_length=3, max_length=6)
     camera: Literal["follow", "wide"] = "follow"
     dim: bool = True
+    trail: bool = Field(False, description="true: paths are drawn only where movers travel, and the main mover's route stays traced")
+    travel: Literal["path", "road", "belt"] = "path"
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -699,9 +701,9 @@ class LayoutPlan(Strict):
     beats: list[str] = Field(min_length=3, max_length=6, description=(
         "One per step, same order: what the viewer sees happen, naming the zones and movers involved. Direction for the choreographer"))
     ground: Literal["table", "islands", "none"] = "table"
-    zones: list[LayoutZone] = Field(min_length=2, max_length=8)
-    links: list[PlanLink] = Field(default_factory=list, max_length=12)
-    movers: list[PlanMover] = Field(min_length=1, max_length=4)
+    travel: Literal["path", "road", "belt"] = Field("path", description="How the route between zones is drawn: path (walkway), road (vehicles), belt (a conveyor carrying the object)")
+    zones: list[LayoutZone] = Field(min_length=2, max_length=6)
+    movers: list[PlanMover] = Field(min_length=1, max_length=2, description="The protagonist first. A second mover only if the source has a second case with a different outcome")
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -717,9 +719,6 @@ class LayoutPlan(Strict):
         if max(z.x + z.w for z in self.zones) - min(z.x for z in self.zones) > 26 or max(z.y + z.h for z in self.zones) - min(z.y for z in self.zones) > 18:
             raise ValueError("the plan is too large: keep everything within 26 x 18 cells")
         zs = set(ids)
-        for l in self.links:
-            if l.from_ not in zs or l.to not in zs:
-                raise ValueError(f"link {l.from_}->{l.to}: unknown zone id")
         for m in self.movers:
             if m.at not in zs:
                 raise ValueError(f"mover '{m.id}' starts in unknown zone '{m.at}'")
@@ -729,8 +728,8 @@ class LayoutPlan(Strict):
 class Dressing(Strict):
     """Step 2 of composed Motion: what is inside one zone."""
 
-    objects: list[PlanObject] = Field(default_factory=list, max_length=10)
-    people: list[PlanPerson] = Field(default_factory=list, max_length=6)
+    objects: list[PlanObject] = Field(default_factory=list, max_length=6)
+    people: list[PlanPerson] = Field(default_factory=list, max_length=3)
 
 
 class Choreography(Strict):
@@ -738,6 +737,13 @@ class Choreography(Strict):
 
     steps: list[PlanStep] = Field(min_length=3, max_length=6)
     camera: Literal["follow", "wide"] = "follow"
+
+    @model_validator(mode="after")
+    def _simple(self):
+        for n, st in enumerate(self.steps):
+            if len(st.actions) > 4:
+                raise ValueError(f"step {n + 1} has {len(st.actions)} actions: keep at most 3 (4 only if two happen together). One idea per step")
+        return self
 
 
 class MotionDoc(Strict):

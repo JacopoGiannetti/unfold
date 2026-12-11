@@ -296,10 +296,9 @@ def motion_layout(content_blocks: list[dict], options: Options) -> LayoutPlan:
 
 def _layout_brief(layout: LayoutPlan) -> str:
     zones = "\n".join(f"- {z.id} ({z.kind}, {z.w}x{z.h} cells at {z.x},{z.y}{', hidden at first' if z.hidden else ''}) '{z.label}': {z.brief}" for z in layout.zones)
-    links = "\n".join(f"- {l.from_} -> {l.to} ({l.kind})" for l in layout.links) or "- none"
     movers = "\n".join(f"- {m.id}: {m.kind} '{m.label}', starts in {m.at}{', hidden at first' if m.hidden else ''}" for m in layout.movers)
     beats = "\n".join(f"{i + 1}. {s.title} — {b}" for i, (s, b) in enumerate(zip(layout.steps, layout.beats)))
-    return f"Animation: {layout.title} (labels in '{layout.lang}')\n\nZones:\n{zones}\n\nLinks:\n{links}\n\nMovers:\n{movers}\n\nBeats:\n{beats}"
+    return f"Animation: {layout.title} (labels in '{layout.lang}')\n\nZones:\n{zones}\n\nMovers:\n{movers}\n\nBeats:\n{beats}"
 
 
 def motion_dress(layout: LayoutPlan, zone: LayoutZone) -> Dressing:
