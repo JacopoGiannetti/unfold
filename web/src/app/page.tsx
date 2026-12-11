@@ -62,7 +62,7 @@ export default function Home() {
           <div className="wrap">
             <div className="head">
               <h2>Five ready styles, or your own.</h2>
-              <p className="lede">Pick a style and watch the same animation change. What you see on the right is the engine running, not a picture.</p>
+              <p className="lede">Each style plays a different animation, all made with Unfold from a few lines of text. What you see on the right is the engine running, not a picture.</p>
             </div>
             <StyleSwitch />
           </div>

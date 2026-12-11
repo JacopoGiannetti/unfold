@@ -38,7 +38,10 @@ def client() -> anthropic.Anthropic:
     load_dotenv(ENV_FILE, override=True)
     key = os.environ.get("ANTHROPIC_API_KEY") or None
     if _client is None or key != _client_key:
-        _client = anthropic.Anthropic(api_key=key, max_retries=4, timeout=900) if key else anthropic.Anthropic(max_retries=4, timeout=900)
+        # Lettura: se lo stream tace per 3 minuti la connessione è morta (rete caduta, computer in stop) e si riprova,
+        # invece di restare appesi per un quarto d'ora a tentativo.
+        limits = anthropic.Timeout(900.0, read=180.0, connect=20.0)
+        _client = anthropic.Anthropic(api_key=key, max_retries=2, timeout=limits) if key else anthropic.Anthropic(max_retries=2, timeout=limits)
         _client_key = key
     return _client
 

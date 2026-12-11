@@ -145,7 +145,7 @@ def build(story: Story, theme: Theme, on_status: Callable[[str], None] | None = 
     if not items:
         return notes
     say = on_status or (lambda m: None)
-    say(f"Disegno {len(items)} scene animate su misura")
+    say("Drawing the animation" if len(items) == 1 else f"Drawing {len(items)} animated scenes")
 
     def write(t: Target):
         code, convo = llm.scene_code(_brief(t), effort)
@@ -185,7 +185,7 @@ def build(story: Story, theme: Theme, on_status: Callable[[str], None] | None = 
                 todo.append(t)
         if not todo:
             break
-        say(f"Rifinisco {len(todo)} scene guardandole a schermo")
+        say("Polishing the animation on screen" if len(todo) == 1 else f"Polishing {len(todo)} scenes on screen")
         for t, res in zip(todo, _pmap(refine, todo)):
             if isinstance(res, Exception) or res is None:
                 continue        # "OK" o errore: resta la versione appena provata

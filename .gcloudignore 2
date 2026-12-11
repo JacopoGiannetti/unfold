@@ -1,0 +1,5 @@
+#!include:.gitignore
+worker/data
+web/tsconfig.tsbuildinfo
+out
+**/.DS_Store

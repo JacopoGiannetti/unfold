@@ -283,9 +283,30 @@ def _run_motion(job: Job, blocks: list[dict], theme: Theme, opt: Options, brand:
     job.set("done", size=job.result.stat().st_size, title=story.title)
 
 
+def _plain(raw: dict) -> dict:
+    """Nei report i titoli non hanno parole evidenziate né sopratitoli: l'enfasi sono i numeri.
+    Il modello a volte li mette lo stesso, quindi si tolgono qui (sul JSON, anche quello con i riferimenti)."""
+    out = dict(raw)
+    def clean(node: dict) -> dict:
+        node = {k: v for k, v in node.items() if k != "eyebrow"}
+        if isinstance(node.get("title"), str):
+            node["title"] = node["title"].replace("*", "")
+        return node
+    if isinstance(out.get("hero"), dict):
+        out["hero"] = clean(out["hero"])
+    out["sections"] = [clean(x) if isinstance(x, dict) else x for x in out.get("sections") or []]
+    return out
+
+
+def _plain_story(story: Story, template: dict | None) -> tuple[Story, dict | None]:
+    fixed = Story.model_validate(_plain(story.model_dump(by_alias=True, exclude_none=True)))
+    return fixed, _plain(template) if template else None
+
+
 def _run_report(job: Job, blocks: list[dict], workbook: data.Workbook | None, theme: Theme, opt: Options, brand: Brand) -> None:
     job.set("story", "Reading the numbers and writing the story")
     story, template = llm.storyboard(blocks, theme, opt, on_retry=lambda m: job.set("story", m), workbook=workbook)
+    story, template = _plain_story(story, template)
     _set_template(job, template)
     _save(job, story, 0)
 
@@ -313,7 +334,7 @@ def _run_report(job: Job, blocks: list[dict], workbook: data.Workbook | None, th
         fixed = llm.review(story, shots, template=template, workbook=workbook)
         if fixed is None:
             break
-        fixed_story, template = fixed
+        fixed_story, template = _plain_story(*fixed)
         _set_template(job, template)
         scenes.carry_code(story, fixed_story, keep_place=True)
         scenes.build(fixed_story, theme, on_status=lambda m: job.set("review", m))
@@ -404,7 +425,10 @@ def refresh(job: Job, files: list[Upload]) -> None:
 def video_status(job: Job) -> dict:
     p = job.dir / "video.json"
     with _io:
-        return json.loads(p.read_text()) if p.exists() else {"state": "none"}
+        try:
+            return json.loads(p.read_text()) if p.exists() else {"state": "none"}
+        except ValueError:          # letto mentre veniva riscritto
+            return {"state": "working", "progress": 0}
 
 
 def export_video(job: Job) -> None:

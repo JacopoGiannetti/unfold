@@ -47,6 +47,8 @@ app.add_middleware(
     allow_methods=["*"], allow_headers=["*"], allow_credentials=True,
 )
 pool = ThreadPoolExecutor(max_workers=int(os.environ.get("UNFOLD_WORKERS", "2")))
+# I video hanno una corsia loro: registrarne uno dura poco e non deve aspettare dietro alle generazioni.
+video_pool = ThreadPoolExecutor(max_workers=int(os.environ.get("UNFOLD_VIDEO_WORKERS", "1")))
 _busy: set[str] = set()
 _busy_lock = threading.Lock()
 _upload_lock = threading.Lock()
@@ -487,10 +489,23 @@ def job_video_start(job_id: str, user=Depends(active_user)):
         raise HTTPException(400, "Only animations can be exported as video.")
     if video_status(job).get("state") == "done" and (job.dir / "motion.mp4").exists():
         return video_status(job)
-    if not _start(job.id + ":video", export_video, job):
-        return video_status(job)
+    key = job.id + ":video"
+    with _busy_lock:
+        if key in _busy:
+            return video_status(job)
+        _busy.add(key)
+    # lo stato si scrive prima di partire: chi chiede subito dopo deve già leggere "working"
     (job.dir / "video.json").write_text(json.dumps({"state": "working", "progress": 0, "at": time.time()}))
-    return video_status(job)
+
+    def work() -> None:
+        try:
+            export_video(job)
+        finally:
+            with _busy_lock:
+                _busy.discard(key)
+
+    video_pool.submit(work)
+    return {"state": "working", "progress": 0}
 
 
 @app.get("/api/jobs/{job_id}/video")
@@ -738,7 +753,7 @@ _DEMO_LABELS = {"Pronto soccorso": "Emergency room", "Ingresso": "Entrance", "At
                 "Codice rosso": "Red code", "Codice verde": "Green code"}
 
 
-def _demo_motion() -> Story:
+def _triage_demo() -> Story:
     code = (Path(__file__).parent / "scene_examples" / "triage.js").read_text(encoding="utf-8")
     for it, en in _DEMO_LABELS.items():
         code = code.replace(f'"{it}"', f'"{en}"')
@@ -749,8 +764,20 @@ def _demo_motion() -> Story:
                  sections=[Section(id="scena", nav="Scene", title="Triage decides the path", blocks=[SceneBlock(type="scene", scene=scene)])])
 
 
+DEMOS = Path(__file__).parent / "demos"
+# ogni stile mostra un'animazione diversa: scene vere, generate dal prodotto e salvate in demos/
+PRESET_DEMO = {"editorial": "onboarding", "technical": "invoice", "vivid": "restaurant", "cinematic": "incident"}
+
+
+def _demo_motion(name: str | None = None) -> Story:
+    f = DEMOS / f"{name}.json" if name and re.fullmatch(r"[a-z0-9-]{1,40}", name) else None
+    if f and f.exists():
+        return Story.model_validate_json(f.read_text(encoding="utf-8"))
+    return _triage_demo()
+
+
 @app.get("/api/demo", response_class=HTMLResponse)
-def demo(request: Request, product: str = "report", preset: str | None = None, kit: str | None = None,
+def demo(request: Request, product: str = "report", preset: str | None = None, kit: str | None = None, scene: str | None = None,
          accent: str | None = None, deep: str | None = None, font: str | None = None, mode: str | None = None):
     """Esempi senza chiamate al modello: la dashboard dei risultati e un'animazione, in qualunque stile."""
     user = store.session_user(request.cookies.get(SESSION_COOKIE)) if kit else None
@@ -758,7 +785,7 @@ def demo(request: Request, product: str = "report", preset: str | None = None, k
     theme = _demo_theme(preset, loaded, accent, deep, font, mode)
     logo, fonts = (loaded[1].logo, loaded[1].custom_fonts) if loaded else (None, None)
     if product == "motion":
-        return HTMLResponse(render_motion(_demo_motion(), theme, logo=logo, custom_fonts=fonts))
+        return HTMLResponse(render_motion(_demo_motion(scene or PRESET_DEMO.get(preset or "")), theme, logo=logo, custom_fonts=fonts))
     story = Story.model_validate_json((EXAMPLES / "demo.story.json").read_text(encoding="utf-8"))
     return HTMLResponse(render(story, theme, logo=logo, custom_fonts=fonts))
 
