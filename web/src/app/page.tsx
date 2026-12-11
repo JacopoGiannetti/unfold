@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Cells from "@/components/Cells";
+import Examples from "@/components/Examples";
 import Fold from "@/components/Fold";
 import Header, { Logo } from "@/components/Header";
 import Live from "@/components/Live";
@@ -55,6 +56,16 @@ export default function Home() {
                 <div className="peek"><Live src={demoUrl({ preset: "editorial" })} title="Sample report" width={1440} height={810} /></div>
               </article>
             </div>
+          </div>
+        </section>
+
+        <section className="sec" id="examples">
+          <div className="wrap">
+            <div className="head">
+              <h2>Made with Unfold.</h2>
+              <p className="lede">Six results straight out of the product, untouched. Pick one and watch it run.</p>
+            </div>
+            <Examples />
           </div>
         </section>
 

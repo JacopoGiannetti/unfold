@@ -9,6 +9,7 @@ import { useUser } from "@/lib/useUser";
 const SITE_LINKS = [
   { href: "/#motion", label: "Motion" },
   { href: "/#reports", label: "Reports" },
+  { href: "/#examples", label: "Examples" },
   { href: "/#styles", label: "Styles" },
 ];
 const APP_LINKS = [

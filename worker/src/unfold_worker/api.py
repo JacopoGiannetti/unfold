@@ -778,6 +778,7 @@ def _demo_motion(name: str | None = None) -> Story:
 
 @app.get("/api/demo", response_class=HTMLResponse)
 def demo(request: Request, product: str = "report", preset: str | None = None, kit: str | None = None, scene: str | None = None,
+         report: str | None = None,
          accent: str | None = None, deep: str | None = None, font: str | None = None, mode: str | None = None):
     """Esempi senza chiamate al modello: la dashboard dei risultati e un'animazione, in qualunque stile."""
     user = store.session_user(request.cookies.get(SESSION_COOKIE)) if kit else None
@@ -786,6 +787,13 @@ def demo(request: Request, product: str = "report", preset: str | None = None, k
     logo, fonts = (loaded[1].logo, loaded[1].custom_fonts) if loaded else (None, None)
     if product == "motion":
         return HTMLResponse(render_motion(_demo_motion(scene or PRESET_DEMO.get(preset or "")), theme, logo=logo, custom_fonts=fonts))
+    made = DEMOS / "reports" / f"{report}.json" if report and re.fullmatch(r"[a-z0-9-]{1,40}", report) else None
+    if made and made.exists():
+        # report veri, generati dal prodotto: escono con lo stile con cui sono nati, salvo richiesta diversa
+        saved = json.loads(made.read_text(encoding="utf-8"))
+        own = not (preset or loaded or accent or deep or font or mode)
+        return HTMLResponse(render(Story.model_validate(saved["story"]), Theme.model_validate(saved["theme"]) if own else theme,
+                                   logo=logo, custom_fonts=fonts))
     story = Story.model_validate_json((EXAMPLES / "demo.story.json").read_text(encoding="utf-8"))
     return HTMLResponse(render(story, theme, logo=logo, custom_fonts=fonts))
 
