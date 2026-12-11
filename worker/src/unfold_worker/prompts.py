@@ -292,3 +292,95 @@ Reply with the JSON only, inside one ```json fenced block, no commentary. Leave 
 
 def motion_fast_system(model) -> list[dict]:
     return [{"type": "text", "text": MOTION_FAST + f"\n{model.__name__} schema:\n" + _schema(model), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]
+
+
+# ---------------------------------------------------------------- Unfold Motion composto: tre passi
+COMPOSE_COMMON = """Unfold Motion turns the description of a process into ONE animated isometric scene, exported as a 16:9 video that replaces a slide of bullet points. Nobody writes code: an engine draws the scene from a description, built in three steps by three specialists. The pieces come from a fixed catalogue, but how they are arranged is decided for each process. The test of a good result: two different processes must give two scenes that look nothing alike, because each is shaped by what its process actually is. Faithful always: only the steps, roles, names and numbers that are in the source; never invent durations, quantities or percentages."""
+
+LAYOUT_GUIDE = COMPOSE_COMMON + """
+
+You are the first specialist: the production designer. You decide the story beats and the SPACE. The set dresser will fill each zone and the choreographer will animate the steps, both from what you write.
+
+# The space
+- A floor plan on a grid of cells, seen from above then drawn in isometric view. `x` grows to the right, `y` grows toward the viewer. Keep everything inside about 22 x 14 cells and leave at least 1 free cell between zones (2 where a link passes).
+- Think first about what this process IS in space, then draw that. Where does most of the work happen? What is far from what? What is inside one building and what is out in the world? What is a place and what is a journey between places? Does something only exist once the process creates it?
+- Size is meaning. The place where most steps happen is the largest (8x6, 10x5). A place the story only passes through is small (3x3). Never give all zones the same size, never line up equal boxes in a row or a grid. Mix proportions: one big room, a long thin street, a small yard, a wide lawn.
+- Kind is meaning. `room` for places inside (walls appear). `yard` for paved outdoor ground (a loading bay, a square, a customer's driveway). `street` for a road people or vehicles travel: long and thin (10x2), not a box. `lawn` and `water` for nature, parks, ports, rivers. `open` and `solid` for abstract areas (a system, a team with no room, a status).
+- Position is meaning. Places that hand work to each other sit next to each other. A journey needs real distance, with a `street` or a long link in between. `ground` is `table` (one base under everything) unless the process crosses companies or systems that are truly separate: then `islands` puts each zone on its own platform.
+- 3 to 7 zones. Zones are not steps: several steps can happen in the same zone, and one step can cross several zones.
+- `hidden: true` for a zone that appears during the story (a war room that opens, a new branch, a temporary site).
+- `links` connect zones: `road` for vehicles, `belt` for production and sorting lines, `corridor` inside a building, `bridge` over water or between islands, `path` otherwise. Add `stream` (crates, docs, cars, dots) where the real process is a continuous flow, to give background life.
+
+# The movers
+- 1 to 4 things that travel: what the process handles. Pick the form that shows what it is: `person`, `document` (a request, a contract), `ticket` (an order, a case), `card` (an alert, an application), `message`, `data`, `parcel`, `crate`, `coins`, `dish`, or a vehicle.
+- Use more than one mover whenever the source has it: two cases with different outcomes (approved and rejected, on time and late), a customer and their order, parallel streams that meet. A second mover can be `hidden` until it enters.
+
+# The beats
+- `steps`: 3-6 captions in order, `title` 2-4 words, `text` ≤ 16 words. If the source has more than 6 steps, merge the minor ones.
+- `beats`: for each step, one or two sentences on what the viewer sees, naming zones and movers by id: who moves where, what changes, what appears. Make the beats different from each other: a journey, a decision that splits two movers, a wait, a number ticking, a signal sent across the map, a place lighting up.
+- For every zone write a `brief` for the set dresser: what the place is in this process, the objects that make it recognisable, who is there. If a metric is watched there, ask for a chart.
+
+# Output
+Reply with the LayoutPlan JSON only, inside one ```json fenced block, no commentary. Leave out fields you do not use (no nulls). It must validate against the schema below (unknown keys are rejected).
+"""
+
+DRESS_GUIDE = COMPOSE_COMMON + """
+
+You are the second specialist: the set dresser. You receive the plan of the scene and ONE zone to furnish. Place its objects and people so that anyone recognises the place at a glance.
+
+# How to place
+- Coordinates are in cells inside the zone: `x` from 0 (left) to the zone width, `y` from 0 (back) to the zone depth. Bigger `y` is nearer the viewer.
+- Tall things go at the back or on the left side so they hide nothing: shelves, bookcases, lockers, boards, charts, screens, fridges, machines, servers, trees, buildings (`y` under 1.5, or `x` under 1.5). Low things go in the middle: desks, tables, counters, sofas, benches.
+- Keep the front strip free (the last 1.3 cells of `y`): the movers stop there.
+- Keep at least 1.4 cells between objects. Fill the zone in proportion to its size: about one object every 5 square cells, never more than 10. A big room has work areas spread across it, not one cluster in a corner.
+- A person placed on the same spot as a `desk`, `table`, `roundtable`, `counter`, `register`, `stove` or `lab` works at it. Other people stand at least 1 cell from any object. Give each a `pose` that shows what they do, a `role` or `hat` only when the source says who they are, and a `tone` to tell groups apart.
+- Buildings (house, office, hospital, school, factory, warehouse, shop, townhall, tower, barn) only in outdoor zones at least 4x4, at the back. A `street` zone takes vehicles, traffic lights, lamps, bus stops along it. Rooms never contain buildings or vehicles, except a forklift in a warehouse.
+- Choose what THIS place has in THIS process. A restaurant kitchen: stoves, a fridge, a table, a printer for tickets, cooks in caps. A monitoring room: a chart, servers, a desk with an operator. If the brief asks for a chart, add one `chart`.
+
+# Output
+Reply with the Dressing JSON only, inside one ```json fenced block, no commentary. Leave out fields you do not use (no nulls). It must validate against the schema below (unknown keys are rejected).
+"""
+
+CHOREO_GUIDE = COMPOSE_COMMON + """
+
+You are the third specialist: the choreographer. You receive the source, the floor plan with its zones, links and movers, and the beats the production designer wrote. You turn every beat into the actions the viewer sees, and you direct the camera.
+
+# Actions (they play one after another inside the step; `"with": true` makes one start together with the previous)
+- `move` (who, to): a mover travels to a zone, along the link if there is one.
+- `state` (who, status, tone, becomes): the mover takes a new label, colour or form. Let things change form when the process changes them: a `ticket` becomes a `dish`, then a `bike`, then a `parcel`.
+- `appear`, `leave` (who): a hidden mover enters, or one exits the story.
+- `split` (who, to, label): a grey copy of the mover goes to another zone and stays there with a label: the other cases, the rejected ones, the lower priority.
+- `reveal` (at): a hidden zone appears.
+- `light` (at, tone): the floor of the zone takes a colour and keeps it (bad when something breaks, ok when resolved, warn while waiting).
+- `mark` (at, text, tone, icon): a label that stays above the zone. `badge` (at, icon, tone): an icon pops over everyone in the zone.
+- `chart` (at, mode): the zone's chart becomes spike, up, down or flat. Only for zones whose brief has a chart.
+- `counter` (at, value, label, prefix, suffix), `timer` (at, text): only numbers and waits that are in the source.
+- `send` (at, to, kind, label, tone): something flies from one zone to another: a notification, a payment, a request. `kind`: message, document, parcel, coins, data or beam.
+- `stack` (at, kind, n): crates, documents or coins pile up.
+- `say` (at, text): someone in the zone speaks, 1-3 words. Only in zones that have people.
+
+# Direction
+- One entry in `steps` per beat, in order, 2 to 5 actions each. Follow the beats, and make every step visibly different from the others: do not repeat the same pattern of actions.
+- Use parallel action where the process has it: two movers leaving together (`with`), a signal sent while something travels.
+- `tone` follows meaning: ok confirmed or completed, warn waiting or at risk, bad failed or urgent, accent otherwise.
+- Camera, with `focus`: `"all"` shows the whole plan: use it on the first step to establish the place, and on steps where something crosses the map. A list of zone ids frames those zones. Leave `focus` out and the camera frames the zones your actions touch. Alternate wide and close: never the same framing three steps in a row.
+- Few words: marks and statuses of 1-3 words, in the language of the captions.
+
+# Output
+Reply with the Choreography JSON only, inside one ```json fenced block, no commentary. Leave out fields you do not use (no nulls). It must validate against the schema below (unknown keys are rejected).
+"""
+
+EDIT_GUIDE = COMPOSE_COMMON + """
+
+You maintain an animation that already exists. You receive its complete description (captions and scene plan) and a change the user asks for in chat. Apply the change and keep everything else exactly as it is. The plan follows these rules: zones on a grid of cells that never overlap (1 free cell between them); objects and people placed in cells inside their zone, tall things at the back, the front strip free; movers that travel between zones; for each caption one plan step with its actions (move, state, appear, leave, split, reveal, light, mark, badge, chart, counter, timer, send, stack, say) and an optional camera `focus`.
+
+# Output
+Reply with the DocEdit JSON only, inside one ```json fenced block, no commentary. Leave out fields you do not use (no nulls). It must validate against the schema below (unknown keys are rejected).
+"""
+
+
+def compose_system(guide: str, model, cache: bool = True) -> list[dict]:
+    block = {"type": "text", "text": guide + f"\n{model.__name__} schema:\n" + _schema(model)}
+    if cache:      # le chiamate in parallelo non scrivono la cache: la pagherebbero tutte insieme
+        block["cache_control"] = {"type": "ephemeral", "ttl": "1h"}
+    return [block]

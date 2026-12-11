@@ -11,11 +11,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import blobs, browser, data, kits, llm, presets, scenes, store, templates_scene, usage, video
+from . import blobs, browser, data, kits, llm, presets, scenes, staging, store, templates_scene, usage, video
 from .brand import Brand, collect
 from .extract import Upload, extract, image_block
 from .render import render, render_motion, render_scenes
-from .spec import FastPlan, Hero, Options, Scene, SceneBlock, Section, Story, Theme
+from .spec import FastPlan, Hero, MotionDoc, Options, Scene, SceneBlock, Section, Story, Theme
 
 DATA = Path(os.environ.get("UNFOLD_DATA", Path(__file__).resolve().parents[2] / "data" / "jobs"))
 REVIEW_ROUNDS = int(os.environ.get("UNFOLD_REVIEW_ROUNDS", "1"))
@@ -292,10 +292,26 @@ def _fast_ok(story: Story, theme: Theme) -> bool:
     return bool(res.get("ready")) and not res.get("errors") and rep.get("stepsTotal") == len(sc.steps)
 
 
+def _doc_story(doc: MotionDoc) -> Story:
+    """La storia di un'animazione composta: la scena porta la sua descrizione e il codice composto da quella."""
+    brief = (f"Composed scene on a free floor plan. Zones: " + ", ".join(z.label for z in doc.plan.zones) + ". "
+             + " ".join(f"{i + 1}. {x.title}." for i, x in enumerate(doc.steps)))
+    scene = Scene(brief=brief.ljust(80, " ")[:3400], alt=doc.alt, steps=doc.steps, plan=doc.plan, code=templates_scene.compose_plan(doc.plan))
+    return Story(lang=doc.lang, title=doc.title, hero=Hero(title=doc.title, lead=doc.lead),
+                 sections=[Section(id="scena", nav="Scena", title=doc.title, blocks=[SceneBlock(type="scene", scene=scene)])])
+
+
+def _story_doc(story: Story) -> MotionDoc | None:
+    sc = next(iter(scenes.all_scenes(story)), None)
+    if not sc or not sc.plan:
+        return None
+    return MotionDoc(lang=story.lang, title=story.title, lead=story.hero.lead, alt=sc.alt, steps=sc.steps, plan=sc.plan)
+
+
 def _run_motion_fast(job: Job, blocks: list[dict], theme: Theme, opt: Options, brand: Brand) -> bool:
-    job.set("story", "Understanding the process and casting the scene")
+    job.set("story", "Understanding the process and drawing the floor plan")
     try:
-        story = _fast_story(llm.motion_fast(blocks, theme, opt))
+        story = _doc_story(staging.build(blocks, opt, on_status=lambda m: job.set("story", m)))
     except llm.ModelError as e:
         if "valid storyboard" not in str(e):
             raise
@@ -418,6 +434,24 @@ def revise(job: Job, instruction: str) -> None:
     try:
         story, theme, opt, brand = _state(job)
         job.set("story", "Applying your change")
+        doc = _story_doc(story) if opt.product == "motion" else None
+        if doc:
+            de = llm.motion_doc_edit(doc, instruction)
+            de.doc.plan = templates_scene.tidy(de.doc.plan)
+            fresh = _doc_story(de.doc)
+            if de.accent:
+                theme.colors = theme.colors.model_copy(update={"accent": de.accent})
+            if de.mode:
+                theme.mode = de.mode
+            if not _fast_ok(fresh, theme):
+                raise llm.ModelError("The new animation did not pass the check, so I kept the previous one.")
+            (job.dir / "theme.json").write_text(theme.model_dump_json(indent=2))
+            _save(job, fresh, len(list(job.dir.glob("story.v*.json"))))
+            job.set("render", "Laying it out again")
+            _publish(job, fresh, theme, opt, brand)
+            job.say("assistant", de.note)
+            job.set("done", size=job.result.stat().st_size, title=fresh.title)
+            return
         plan = _fast_plan(story) if opt.product == "motion" else None
         if plan:
             fe = llm.motion_fast_edit(plan, instruction)

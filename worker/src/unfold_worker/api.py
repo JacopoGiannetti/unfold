@@ -774,7 +774,9 @@ def _demo_motion(name: str | None = None) -> Story:
     if f and f.exists():
         story = Story.model_validate_json(f.read_text(encoding="utf-8"))
         for b in story.sections[0].blocks:
-            if b.type == "scene" and b.scene.spec:      # scene parametriche: sempre con lo schema attuale
+            if b.type == "scene" and b.scene.plan:      # scene composte: sempre con il motore attuale
+                b.scene.code = templates_scene.compose_plan(b.scene.plan)
+            elif b.type == "scene" and b.scene.spec:
                 b.scene.code = templates_scene.compose(b.scene.spec)
         return story
     return _triage_demo()

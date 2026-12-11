@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from . import data, prompts, scene_prompt, usage
-from .spec import FastEdit, FastPlan, MotionPlan, Options, ReviewPatch, Story, Theme, apply_patch, story_json
+from .spec import Choreography, DocEdit, Dressing, FastEdit, FastPlan, LayoutPlan, LayoutZone, MotionDoc, MotionPlan, Options, ReviewPatch, Story, Theme, apply_patch, story_json
 
 FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -275,6 +275,62 @@ def motion_fast_edit(plan: FastPlan, instruction: str) -> FastEdit:
              "The user asks for this change:\n" + instruction + "\n\nApply it, keep everything else as it is, and write the FastEdit JSON."}]
     edit, _ = _ask_json(prompts.motion_fast_system(FastEdit), [{"role": "user", "content": user}], FastEdit,
                         effort=os.environ.get("UNFOLD_MOTION_FAST_EFFORT", "low"), model_id=motion_model())
+    return edit
+
+
+def _fast_effort() -> str:
+    return os.environ.get("UNFOLD_MOTION_FAST_EFFORT", "low")
+
+
+def motion_layout(content_blocks: list[dict], options: Options) -> LayoutPlan:
+    """Motion composto, passo 1: struttura del racconto e pianta della scena."""
+    brief = [f"Language: {'same as the source' if options.language == 'auto' else options.language}", f"Audience: {options.audience}"]
+    if options.instructions:
+        brief.append(f"User instructions (follow them): {options.instructions}")
+    user = [{"type": "text", "text": "The process to explain:"}, *content_blocks,
+            {"type": "text", "text": "Brief:\n- " + "\n- ".join(brief) + "\n\nWrite the LayoutPlan JSON."}]
+    plan, _ = _ask_json(prompts.compose_system(prompts.LAYOUT_GUIDE, LayoutPlan), [{"role": "user", "content": user}], LayoutPlan,
+                        effort=os.environ.get("UNFOLD_MOTION_LAYOUT_EFFORT", "low"), model_id=motion_model())
+    return plan
+
+
+def _layout_brief(layout: LayoutPlan) -> str:
+    zones = "\n".join(f"- {z.id} ({z.kind}, {z.w}x{z.h} cells at {z.x},{z.y}{', hidden at first' if z.hidden else ''}) '{z.label}': {z.brief}" for z in layout.zones)
+    links = "\n".join(f"- {l.from_} -> {l.to} ({l.kind})" for l in layout.links) or "- none"
+    movers = "\n".join(f"- {m.id}: {m.kind} '{m.label}', starts in {m.at}{', hidden at first' if m.hidden else ''}" for m in layout.movers)
+    beats = "\n".join(f"{i + 1}. {s.title} — {b}" for i, (s, b) in enumerate(zip(layout.steps, layout.beats)))
+    return f"Animation: {layout.title} (labels in '{layout.lang}')\n\nZones:\n{zones}\n\nLinks:\n{links}\n\nMovers:\n{movers}\n\nBeats:\n{beats}"
+
+
+def motion_dress(layout: LayoutPlan, zone: LayoutZone) -> Dressing:
+    """Motion composto, passo 2: oggetti e persone di una zona."""
+    user = [{"type": "text", "text": _layout_brief(layout) + f"\n\nFurnish the zone '{zone.id}' ({zone.kind}, {zone.w} cells wide, {zone.h} cells deep): {zone.brief}\n\nWrite the Dressing JSON."}]
+    out, _ = _ask_json(prompts.compose_system(prompts.DRESS_GUIDE, Dressing, cache=False), [{"role": "user", "content": user}], Dressing,
+                       effort=_fast_effort(), model_id=motion_model(), attempts=2)
+    return out
+
+
+def motion_choreo(content_blocks: list[dict], layout: LayoutPlan) -> Choreography:
+    """Motion composto, passo 3: azioni di ogni passo e inquadratura."""
+    n = len(layout.steps)
+
+    def check(raw: dict) -> dict:
+        if len(raw.get("steps") or []) != n:
+            raise ValueError(f"there must be exactly {n} steps, one per beat")
+        return raw
+    user = [{"type": "text", "text": "The process (source):"}, *content_blocks,
+            {"type": "text", "text": _layout_brief(layout) + f"\n\nWrite the Choreography JSON with exactly {n} steps."}]
+    out, _ = _ask_json(prompts.compose_system(prompts.CHOREO_GUIDE, Choreography), [{"role": "user", "content": user}], Choreography,
+                       effort=_fast_effort(), model_id=motion_model(), prepare=check)
+    return out
+
+
+def motion_doc_edit(doc: MotionDoc, instruction: str) -> DocEdit:
+    """Modifica chiesta in chat a un'animazione composta: cambia la descrizione, non scrive codice."""
+    user = [{"type": "text", "text": "The current animation:\n```json\n" + doc.model_dump_json(exclude_none=True, by_alias=True) + "\n```\n\n"
+             "The user asks for this change:\n" + instruction + "\n\nWrite the DocEdit JSON."}]
+    edit, _ = _ask_json(prompts.compose_system(prompts.EDIT_GUIDE, DocEdit), [{"role": "user", "content": user}], DocEdit,
+                        effort=_fast_effort(), model_id=motion_model())
     return edit
 
 

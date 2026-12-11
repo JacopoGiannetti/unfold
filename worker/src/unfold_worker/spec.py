@@ -533,6 +533,237 @@ class MotionSpec(Strict):
         return self
 
 
+# ---------------------------------------------------------------- scena a pianta libera (Motion composto)
+ObjKind = Literal[
+    "desk", "table", "roundtable", "chair", "sofa", "bed", "counter", "register", "shelf", "bookcase", "locker", "plant",
+    "whiteboard", "chart", "screen", "tvwall", "calendar", "clock", "printer", "stove", "fridge", "inbox", "files", "podium", "door",
+    "machine", "conveyor", "robotarm", "pallet", "crates", "barrels", "tank", "bins", "cones", "scanner", "cart", "lab",
+    "servers", "database", "antenna", "cloud", "solar", "vault", "atm", "coins", "medcabinet", "monitor",
+    "tree", "pine", "bush", "lamp", "bench", "mailbox", "stall", "fountain", "flag", "signpost", "busstop", "trafficlight",
+    "truck", "van", "car", "bus", "tanker", "ambulance", "bike", "forklift", "tractor", "garbage",
+    "house", "office", "hospital", "school", "factory", "warehouse", "shop", "townhall", "tower", "barn"]
+ZoneKind = Literal["room", "open", "solid", "yard", "lawn", "water", "street"]
+ZoneId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,15}$")]
+
+
+class PlanObject(Strict):
+    kind: ObjKind
+    x: float = Field(ge=0, le=16, description="Cells from the left edge of the zone")
+    y: float = Field(ge=0, le=16, description="Cells from the back edge of the zone (0 = back, bigger = nearer the viewer)")
+    tone: Tone | None = None
+    text: str | None = Field(None, max_length=12, description="Text on a screen, whiteboard, signpost, tank or building")
+    mode: Literal["flat", "up", "down", "spike"] | None = Field(None, description="Only for chart: the line at the start")
+
+
+class PlanPerson(Strict):
+    x: float = Field(ge=0, le=16)
+    y: float = Field(ge=0, le=16)
+    pose: Pose = "stand"
+    role: Literal["doctor", "nurse", "operator"] | None = None
+    hat: Literal["helmet", "cap", "nurse"] | None = None
+    tone: Tone | None = Field(None, description="Shirt colour, to tell groups apart")
+
+
+class PlanZone(Strict):
+    id: ZoneId
+    label: str = Field(max_length=20, description="Name written on the floor, 1-2 words")
+    kind: ZoneKind = Field(description=(
+        "room: indoor, with two walls. open: an outlined area. solid: a highlighted area. yard: paved outdoor ground. "
+        "lawn: grass. water: sea, river, pool. street: a strip of road (make it long and thin)"))
+    x: int = Field(ge=0, le=26, description="Left edge, in cells")
+    y: int = Field(ge=0, le=20, description="Back edge, in cells")
+    w: int = Field(ge=2, le=14, description="Width in cells")
+    h: int = Field(ge=2, le=12, description="Depth in cells")
+    tone: Tone | None = None
+    hidden: bool = Field(False, description="true: the zone does not exist until a `reveal` action shows it")
+    brief: str | None = Field(None, max_length=240, description="What this place is and what must be in it, for the set dresser")
+    objects: list[PlanObject] = Field(default_factory=list, max_length=10)
+    people: list[PlanPerson] = Field(default_factory=list, max_length=6)
+
+
+class PlanLink(Strict):
+    from_: ZoneId = Field(alias="from")
+    to: ZoneId
+    kind: Literal["path", "road", "belt", "corridor", "bridge"] = "path"
+    stream: Literal["crates", "docs", "cars", "dots"] | None = Field(None, description="A continuous flow of small things along the link, as background life")
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class PlanMover(Strict):
+    id: ZoneId
+    kind: HeroKind
+    label: str = Field(max_length=18, description="The label it carries at the start")
+    at: ZoneId = Field(description="Zone where it starts")
+    tone: Tone | None = None
+    hidden: bool = Field(False, description="true: it is not there until an `appear` action")
+    pose: Literal["stand", "carry", "phone", "clipboard"] | None = None
+    role: Literal["doctor", "nurse", "operator"] | None = None
+    hat: Literal["helmet", "cap", "nurse"] | None = None
+
+
+class PlanAction(Strict):
+    do: Literal["move", "state", "appear", "leave", "split", "mark", "counter", "timer", "say", "light", "chart", "send", "stack", "badge", "reveal"]
+    who: ZoneId | None = Field(None, description="Mover id: for move, state, appear, leave, split")
+    at: ZoneId | None = Field(None, description="Zone id: for mark, counter, timer, say, light, chart, send (the origin), stack, badge, reveal")
+    to: ZoneId | None = Field(None, description="Destination zone: for move, split, send")
+    with_: bool = Field(False, alias="with", description="true: starts together with the previous action instead of after it")
+    text: str | None = Field(None, max_length=24, description="mark, timer ('5 min'), say (1-3 words)")
+    status: str | None = Field(None, max_length=18, description="state: the new label of the mover")
+    becomes: HeroKind | None = Field(None, description="state: the mover changes form")
+    tone: Tone | None = None
+    icon: SceneIcon | None = None
+    value: float | None = Field(None, description="counter: a number from the source")
+    label: str | None = Field(None, max_length=22, description="counter: what it measures. send, split: a label that stays at the destination")
+    prefix: str | None = Field(None, max_length=3)
+    suffix: str | None = Field(None, max_length=8)
+    mode: Literal["flat", "up", "down", "spike"] | None = Field(None, description="chart")
+    kind: Literal["message", "document", "parcel", "coins", "data", "beam", "crate"] | None = Field(None, description="send: what flies. stack: crate, document or coins")
+    n: int | None = Field(None, ge=1, le=8, description="stack: how many")
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class PlanStep(Strict):
+    focus: list[ZoneId] | Literal["all"] | None = Field(None, description=(
+        "Where the camera looks: 'all' for the whole scene, or the zones to frame. Leave out to frame the zones the actions touch"))
+    actions: list[PlanAction] = Field(min_length=1, max_length=8)
+
+
+class ScenePlan(Strict):
+    """A process staged on a free floor plan."""
+
+    ground: Literal["table", "islands", "none"] = Field("table", description="table: one base under everything. islands: every zone floats on its own platform. none: no base")
+    zones: list[PlanZone] = Field(min_length=2, max_length=9)
+    links: list[PlanLink] = Field(default_factory=list, max_length=12)
+    movers: list[PlanMover] = Field(min_length=1, max_length=5)
+    steps: list[PlanStep] = Field(min_length=3, max_length=6)
+    camera: Literal["follow", "wide"] = "follow"
+    dim: bool = True
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        ids = [z.id for z in self.zones]
+        if len(set(ids)) != len(ids):
+            raise ValueError("zone ids must be unique")
+        movers = {m.id for m in self.movers}
+        zs = set(ids)
+        for i, a in enumerate(self.zones):
+            for b in self.zones[i + 1:]:
+                if a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h:
+                    raise ValueError(f"zones '{a.id}' and '{b.id}' overlap: move or shrink one (leave at least 1 free cell between zones)")
+        for l in self.links:
+            if l.from_ not in zs or l.to not in zs:
+                raise ValueError(f"link {l.from_}->{l.to}: unknown zone id")
+        for m in self.movers:
+            if m.at not in zs:
+                raise ValueError(f"mover '{m.id}' starts in unknown zone '{m.at}'")
+        for n, st in enumerate(self.steps):
+            if isinstance(st.focus, list):
+                for f in st.focus:
+                    if f not in zs:
+                        raise ValueError(f"step {n + 1}: focus on unknown zone '{f}'")
+            for a in st.actions:
+                if a.do in ("move", "state", "appear", "leave", "split") and a.who not in movers:
+                    raise ValueError(f"step {n + 1}: action '{a.do}' needs `who` = a mover id (one of {sorted(movers)})")
+                if a.do in ("mark", "counter", "timer", "say", "light", "chart", "send", "stack", "badge", "reveal") and a.at not in zs:
+                    raise ValueError(f"step {n + 1}: action '{a.do}' needs `at` = a zone id (one of {sorted(zs)})")
+                if a.do in ("move", "split", "send") and a.to not in zs:
+                    raise ValueError(f"step {n + 1}: action '{a.do}' needs `to` = a zone id (one of {sorted(zs)})")
+        return self
+
+
+class LayoutZone(Strict):
+    id: ZoneId
+    label: str = Field(max_length=20, description="Name written on the floor, 1-2 words")
+    kind: ZoneKind = Field(description=(
+        "room: indoor, with two walls. open: an outlined area. solid: a highlighted area. yard: paved outdoor ground. "
+        "lawn: grass. water: sea, river, pool. street: a strip of road (make it long and thin)"))
+    x: int = Field(ge=0, le=26, description="Left edge, in cells")
+    y: int = Field(ge=0, le=20, description="Back edge, in cells (bigger = nearer the viewer)")
+    w: int = Field(ge=2, le=14, description="Width in cells")
+    h: int = Field(ge=2, le=12, description="Depth in cells")
+    tone: Tone | None = None
+    hidden: bool = Field(False, description="true: the zone does not exist until the story reveals it")
+    brief: str = Field(max_length=240, description="For the set dresser: what this place is, which objects it must contain, who is there")
+
+
+class LayoutPlan(Strict):
+    """Step 1 of composed Motion: the structure of the story and the floor plan."""
+
+    lang: str = Field("en", description="Language of every label, e.g. 'it', 'en'")
+    title: str = Field(description="What the animation explains, ≤ 8 words, a statement")
+    lead: str | None = Field(None, description="One sentence of context, ≤ 25 words")
+    alt: str = Field(description="One sentence: what the animation shows (accessibility)")
+    steps: list[SceneStep] = Field(min_length=3, max_length=6, description="The beats, in order. Shown as captions in sync")
+    beats: list[str] = Field(min_length=3, max_length=6, description=(
+        "One per step, same order: what the viewer sees happen, naming the zones and movers involved. Direction for the choreographer"))
+    ground: Literal["table", "islands", "none"] = "table"
+    zones: list[LayoutZone] = Field(min_length=2, max_length=8)
+    links: list[PlanLink] = Field(default_factory=list, max_length=12)
+    movers: list[PlanMover] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if len(self.beats) != len(self.steps):
+            raise ValueError(f"{len(self.steps)} steps but {len(self.beats)} beats: one beat per step")
+        ids = [z.id for z in self.zones]
+        if len(set(ids)) != len(ids):
+            raise ValueError("zone ids must be unique")
+        for i, a in enumerate(self.zones):
+            for b in self.zones[i + 1:]:
+                if a.x < b.x + b.w + 1 and b.x < a.x + a.w + 1 and a.y < b.y + b.h + 1 and b.y < a.y + a.h + 1:
+                    raise ValueError(f"zones '{a.id}' and '{b.id}' overlap or touch: leave at least 1 free cell between zones")
+        if max(z.x + z.w for z in self.zones) - min(z.x for z in self.zones) > 26 or max(z.y + z.h for z in self.zones) - min(z.y for z in self.zones) > 18:
+            raise ValueError("the plan is too large: keep everything within 26 x 18 cells")
+        zs = set(ids)
+        for l in self.links:
+            if l.from_ not in zs or l.to not in zs:
+                raise ValueError(f"link {l.from_}->{l.to}: unknown zone id")
+        for m in self.movers:
+            if m.at not in zs:
+                raise ValueError(f"mover '{m.id}' starts in unknown zone '{m.at}'")
+        return self
+
+
+class Dressing(Strict):
+    """Step 2 of composed Motion: what is inside one zone."""
+
+    objects: list[PlanObject] = Field(default_factory=list, max_length=10)
+    people: list[PlanPerson] = Field(default_factory=list, max_length=6)
+
+
+class Choreography(Strict):
+    """Step 3 of composed Motion: what happens at each step."""
+
+    steps: list[PlanStep] = Field(min_length=3, max_length=6)
+    camera: Literal["follow", "wide"] = "follow"
+
+
+class MotionDoc(Strict):
+    """A whole composed animation: captions and scene. Used when the user asks for a change in chat."""
+
+    lang: str = "en"
+    title: str
+    lead: str | None = None
+    alt: str
+    steps: list[SceneStep] = Field(min_length=3, max_length=6)
+    plan: ScenePlan
+
+    @model_validator(mode="after")
+    def _paired(self):
+        if len(self.steps) != len(self.plan.steps):
+            raise ValueError(f"{len(self.steps)} captions but {len(self.plan.steps)} plan steps: they must match one to one")
+        return self
+
+
+class DocEdit(Strict):
+    note: str = Field(description="One short sentence to the user saying what changed, in the user's language")
+    doc: MotionDoc = Field(description="The complete animation after the change")
+    accent: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$", description="New accent colour, only if the user asks for a colour change")
+    mode: Literal["light", "dark"] | None = Field(None, description="Only if the user asks for a light or dark background")
+
+
 class Scene(Strict):
     """An animated isometric illustration designed for this content. The scene designer writes its code from the brief."""
     brief: str = Field(min_length=80, max_length=3500, description=(
@@ -544,6 +775,7 @@ class Scene(Strict):
         "Narrative beats shown as cards under the scene and lit in sync with the animation. 0 or 3-5."))
     code: str | None = Field(None, max_length=80000, description="Leave out: written later by the scene designer")
     spec: MotionSpec | None = Field(None, description="Leave out: set only by the fast Motion path")
+    plan: ScenePlan | None = Field(None, description="Leave out: set only by the composed Motion path")
 
 
 # ---------------------------------------------------------------- blocchi di contenuto
