@@ -399,24 +399,54 @@ SceneIcon = Literal["check", "cross", "plus", "warn", "clock", "euro", "phone", 
                     "star", "lock", "bolt", "doc", "cart", "pin", "search", "signal", "truck", "eye", "gear", "flag", "bell"]
 
 
+PropKind = Literal[
+    "desk", "table", "roundtable", "chair", "sofa", "bed", "counter", "register", "shelf", "bookcase", "locker", "plant",
+    "whiteboard", "chart", "screen", "tvwall", "calendar", "clock", "printer", "stove", "fridge", "inbox", "files", "podium", "door",
+    "machine", "conveyor", "robotarm", "pallet", "crates", "barrels", "tank", "bins", "cones", "scanner", "cart", "lab",
+    "servers", "database", "antenna", "cloud", "solar", "vault", "atm", "coins", "medcabinet", "monitor",
+    "tree", "pine", "bush", "lamp", "bench", "mailbox", "stall", "fountain", "flag", "signpost", "busstop", "trafficlight",
+    "truck", "van", "car", "bus", "tanker", "ambulance", "bike", "forklift", "tractor", "garbage"]
+Slot = Literal["bl", "b", "br", "l", "c", "r"]
+Pose = Literal["stand", "laptop", "point", "clipboard", "phone", "carry", "wave", "sit"]
+HeroKind = Literal["person", "document", "parcel", "crate", "coins", "data", "message", "dish", "ticket", "card",
+                   "truck", "van", "car", "bus", "ambulance", "bike", "forklift", "tractor"]
+
+
 class SpecActor(Strict):
-    role: Literal["doctor", "nurse", "operator"] | None = Field(None, description="Uniform, only when it applies")
-    pose: Literal["stand", "laptop", "point", "clipboard", "phone", "carry", "wave"] = "stand"
+    role: Literal["doctor", "nurse", "operator"] | None = None
+    pose: Pose = "stand"
     hat: Literal["helmet", "cap", "nurse"] | None = None
-    count: int = Field(1, ge=1, le=3, description="How many people work here")
+    count: int = Field(1, ge=1, le=3)
+
+
+class SpecProp(Strict):
+    kind: PropKind
+    slot: Slot | None = Field(None, description="Where it stands: back row bl, b, br; middle row l, c, r. One thing per slot")
+    tone: Tone | None = Field(None, description="Colour accent, only where the object has one")
+    text: str | None = Field(None, max_length=12, description="Text on a screen, whiteboard, signpost or tank")
+    mode: Literal["flat", "up", "down", "spike"] | None = Field(None, description="Only for kind=chart: the shape of the line at the start")
+
+
+class SpecPerson(Strict):
+    slot: Slot | None = Field(None, description="Put a person in the same slot as a desk, table, counter, register, stove or lab and they work at it")
+    pose: Pose = "stand"
+    role: Literal["doctor", "nurse", "operator"] | None = Field(None, description="Uniform, only when it applies")
+    hat: Literal["helmet", "cap", "nurse"] | None = None
+    tone: Tone | None = Field(None, description="Shirt colour, to tell groups apart")
 
 
 class SpecStation(Strict):
     label: str = Field(max_length=18, description="Name of the place or phase, 1-2 words, written on the floor")
-    place: Place = Field(description="What stands here: the real place or object of this phase")
-    sign: str | None = Field(None, max_length=14, description="Text on the building or signboard, only if it adds meaning")
-    actor: SpecActor | None = Field(None, description="Who works at this station. Leave out if nobody does")
+    base: Literal["zone", "solid", "lawn", "water"] = Field("zone", description="The floor of this area: zone (indoor area), solid (highlighted area), lawn (outdoors, green), water")
+    place: Place | None = Field(None, description="Optional landmark at the back: a building (house, office, hospital, school, factory, warehouse, shop, townhall, tower, barn). It fills the whole back row")
+    sign: str | None = Field(None, max_length=14, description="Text on the building, only if it adds meaning")
+    props: list[SpecProp] = Field(default_factory=list, max_length=5, description="The objects that make this place recognisable: 2-4 per station")
+    people: list[SpecPerson] = Field(default_factory=list, max_length=4, description="Who is here")
+    actor: SpecActor | None = Field(None, description="Deprecated, leave out: use people")
 
 
 class SpecHero(Strict):
-    kind: Literal["person", "document", "parcel", "crate", "coins", "data", "message",
-                  "truck", "van", "car", "bus", "ambulance", "bike", "forklift", "tractor"] = Field(
-        description="What travels through the process: the thing the eye follows")
+    kind: HeroKind = Field(description="What travels through the process: the thing the eye follows")
     label: str = Field(max_length=18, description="What it is called at the start, 1-2 words: 'Order', 'Patient', 'Invoice'")
     pose: Literal["stand", "carry", "phone", "clipboard"] | None = Field(None, description="Only for kind=person")
     role: Literal["doctor", "nurse", "operator"] | None = None
@@ -438,36 +468,68 @@ class SpecCounter(Strict):
     icon: SceneIcon | None = None
 
 
+class SpecSend(Strict):
+    to: int = Field(ge=0, le=5, description="Index of the station that receives it")
+    kind: Literal["message", "document", "parcel", "coins", "data", "beam"] = Field("message", description="What flies there. beam is a signal line")
+    label: str | None = Field(None, max_length=18, description="A label that lands there and stays: 'Notified', 'Paid'")
+    tone: Tone | None = None
+
+
+class SpecStack(Strict):
+    kind: Literal["crate", "document", "coins"] = "crate"
+    n: int = Field(4, ge=1, le=8)
+
+
+class SpecBadge(Strict):
+    icon: SceneIcon = "check"
+    tone: Tone = "ok"
+
+
 class SpecBeat(Strict):
     at: int = Field(ge=0, le=5, description="Index of the station where this step happens")
     status: str | None = Field(None, max_length=18, description=(
         "New state of the protagonist after this step, written on the label it carries: 'Checked', 'Severity 1', 'Paid'"))
     tone: Tone | None = Field(None, description="Colour the protagonist takes with the new status")
+    becomes: HeroKind | None = Field(None, description=(
+        "The protagonist changes form here: an order (ticket) becomes a dish, then a parcel on a bike; a request (document) becomes a card"))
     mark: SpecMark | None = None
     counter: SpecCounter | None = None
     timer: str | None = Field(None, max_length=14, description="A time limit or wait shown as a filling bar: '5 min', '2 days'")
-    say: str | None = Field(None, max_length=24, description="What the person at the station says, 1-3 words")
+    say: str | None = Field(None, max_length=24, description="What the first person at the station says, 1-3 words")
     branch: str | None = Field(None, max_length=18, description=(
         "A decision: the name of the side outcome where the other cases go ('Rejected', 'Team ticket'). "
         "A grey copy leaves the path there while the protagonist goes on"))
+    zone: Tone | None = Field(None, description="The floor of the station turns this colour and stays: the area is now in this state")
+    chart: Literal["flat", "up", "down", "spike"] | None = Field(None, description="The chart props of the station change shape: errors spike, sales go up")
+    stack: SpecStack | None = Field(None, description="Things pile up at the station during the step: stock arriving, files to process, money collected")
+    send: SpecSend | None = Field(None, description="Something leaves this station for another one: a notification to the customer, a payment to the supplier")
+    badge: SpecBadge | None = Field(None, description="An icon pops over every person of the station: they are informed, trained, approved")
 
 
 class MotionSpec(Strict):
-    """A process as a journey: one protagonist moves through 3-6 stations, one step at a time."""
+    """A process as a staged scene: a protagonist moves through 3-6 composed places, and something happens at each step."""
 
-    shape: Literal["line", "loop", "hub"] = Field(description=(
-        "line: a sequence with a start and an end. loop: a cycle that comes back to the start. "
-        "hub: one centre (station 0) that sends work out to the others and gets it back"))
+    shape: Literal["line", "rows", "islands", "loop", "hub"] = Field(description=(
+        "line: stations in one diagonal row, the classic process. rows: two staggered rows with a path that zig-zags, good for 5-6 stations "
+        "and journeys through a city or a building. islands: every station is its own floating platform, good for separate teams, "
+        "systems or companies. loop: a cycle that comes back to the start. hub: one centre (station 0) that sends work out and gets it back"))
+    setting: Literal["outdoor", "indoor", "plain"] = Field("outdoor", description="indoor: one room with walls and windows. outdoor: trees and street lamps. plain: nothing around")
+    link: Literal["path", "road", "belt", "none"] | None = Field(None, description=(
+        "What connects the stations: path (walkway), road (for vehicles), belt (a conveyor that carries the protagonist: production, logistics), none"))
+    focus: bool = Field(True, description="true: the stations that are not active fade back, so the eye stays on the step")
     hero: SpecHero
     stations: list[SpecStation] = Field(min_length=3, max_length=6)
     beats: list[SpecBeat] = Field(min_length=3, max_length=6, description="One per step, same order and same count as the steps")
-    center: str | None = Field(None, max_length=16, description="Only for loop: a word written in the middle of the cycle")
+    center: str | None = Field(None, max_length=16, description="Deprecated, leave out")
 
     @model_validator(mode="after")
     def _within(self):
+        n = len(self.stations)
         for b in self.beats:
-            if b.at >= len(self.stations):
-                raise ValueError(f"beat.at={b.at} but there are only {len(self.stations)} stations (0-based)")
+            if b.at >= n:
+                raise ValueError(f"beat.at={b.at} but there are only {n} stations (0-based)")
+            if b.send and b.send.to >= n:
+                raise ValueError(f"send.to={b.send.to} but there are only {n} stations (0-based)")
         return self
 
 

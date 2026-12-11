@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .spec import MotionSpec
 
-JOURNEY = (Path(__file__).parent / "scene_templates" / "journey.js").read_text(encoding="utf-8")
+JOURNEY = (Path(__file__).parent / "scene_templates" / "stage.js").read_text(encoding="utf-8")
 
 
 def compose(spec: MotionSpec) -> str:
